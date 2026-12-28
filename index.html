@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="dark" />
 <link rel="icon" href="data:," />
-<title>航海</title>
+<title>嵐の航海</title>
 <style>
   * { box-sizing: border-box; }
   html, body { height: 100%; overflow: hidden; }
@@ -97,8 +97,6 @@
   }
   .hint.warn { color: #ffd9a8; border-color: rgba(255,190,120,.45); }
   @media (max-width: 720px) {
-    .ready-title { top: 21.5%; }
-    .ready-title h1 { font-size: 54px; }
     .gap-meter { width: min(118px, 32vw); }
     .hud-sub { font-size: 12px; }
     .hint { bottom: 76px; }
@@ -131,18 +129,41 @@
   @media (prefers-reduced-motion: reduce) {
     .milestone.show { animation-duration: .01s; }
   }
+  /* paused: blinking resume prompt in the centre of the screen
+     (shown in every display mode, public included) */
+  .pause-resume {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    z-index: 7; pointer-events: none; display: none;
+    max-width: 94vw; text-align: center; white-space: nowrap;
+    font-size: clamp(20px, 4.5vw, 32px); font-weight: 800; letter-spacing: .14em;
+    color: #f2fbff; text-shadow: 0 2px 18px rgba(0,0,0,.75), 0 0 34px rgba(90,180,225,.45);
+  }
+  .pause-resume.show { display: block; animation: pause-blink 1.2s ease-in-out infinite; }
+  @keyframes pause-blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: .12; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pause-resume.show { animation: none; }
+  }
 
+  /* start screen: title + prompt centred on screen, over the same
+     slight dimming the pause screen uses (drawn on the canvas) */
   .ready-title {
-    position: absolute; top: 12%; left: 50%; transform: translateX(-50%);
-    z-index: 4; pointer-events: none; text-align: center; width: min(94vw, 640px);
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    z-index: 4; pointer-events: none; text-align: center; width: min(94vw, 720px);
     transition: opacity .4s;
   }
   .ready-title h1 {
-    margin: 0; font-size: clamp(40px, 9vw, 76px); letter-spacing: .34em; text-indent: .34em;
+    margin: 0; font-size: clamp(48px, 10.5vw, 88px); letter-spacing: .26em; text-indent: .26em;
     font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif;
     font-weight: 700; color: #f4fbff; text-shadow: 0 3px 30px rgba(0,0,0,.65);
   }
-  .ready-title p { margin: 8px 0 0; color: #c9e4f0; font-size: clamp(13px, 3vw, 16px); text-shadow: 0 1px 10px rgba(0,0,0,.7); }
+  .ready-title p {
+    margin: 14px 0 0; color: #d9eef7; font-size: clamp(17px, 3.6vw, 23px);
+    font-weight: 700; letter-spacing: .08em; text-indent: .08em;
+    text-shadow: 0 1px 10px rgba(0,0,0,.7);
+  }
   .ready-title.hidden { opacity: 0; }
 
   /* public mode: keep the screen to distance / best / speed only
@@ -276,10 +297,10 @@
 <main>
   <section class="stage-wrap">
     <div class="stage public-mode" id="stage">
-      <canvas id="game" aria-label="航海 ゲーム画面。長押しで船が加速します"></canvas>
+      <canvas id="game" aria-label="嵐の航海 ゲーム画面。長押しで船が加速します"></canvas>
 
       <div class="ready-title" id="readyTitle">
-        <h1>航海</h1>
+        <h1>嵐の航海</h1>
         <p id="readySubtitle">ボタンを押し続けて加速</p>
       </div>
 
@@ -302,6 +323,7 @@
 
       <div class="milestone" id="milestone">100 m</div>
       <div class="capsize-warn" id="capsizeWarn" role="status"></div>
+      <div class="pause-resume" id="pauseResume" role="status">ボタンを押して再開</div>
       <div class="stats-chip" id="statsChip">FPS <b>--</b>　粒子 <b>--</b><br>1ステップ <b>--</b> ms　MLS <b>OFF</b></div>
       <div class="hint" id="hint">画面を長押し（またはスペース）で加速</div>
 
@@ -310,7 +332,7 @@
           <div class="go-reason" id="goReason">竜巻に呑まれた</div>
           <div class="go-dist"><span id="goDist">0</span><small> m</small></div>
           <div class="go-best" id="goBest">ベスト 0 m</div>
-          <button class="btn-primary" id="btnRestart">もう一度航海する</button>
+          <button class="btn-primary" id="btnRestart">もう一度</button>
         </div>
       </div>
 
@@ -695,7 +717,7 @@ function initSim() {
   frontWaves.length = 0; frontWaveTimer = 2.4;
   state = 'ready'; clearPressSources();
   camX = shipCenterX() + 3.2;
-  spray.length = 0; wake.length = 0;
+  spray.length = 0;
   $('gameOver').classList.remove('show');
   $('readyTitle').classList.remove('hidden');
   updateHint();
@@ -1288,7 +1310,6 @@ function recycleShift(shift) {
   tornadoX -= shift; camX -= shift;
   for (const w of frontWaves) w.x -= shift;
   for (const p of spray) p.x -= shift;
-  for (const p of wake) p.x -= shift;
   const recycled = [];
   for (let i = 0; i < Nfluid; i++) {
     px[i] -= shift;
@@ -1396,12 +1417,12 @@ function updateBlowAway(dt) {
 /* ================= rendering ================= */
 const stage = $('stage'), canvas = $('game'), ctx = canvas.getContext('2d');
 let cssW = 960, cssH = 600, dpr = 1, camX = 23.2, scale = 32, viewW = 30, surfaceFrac = 0.63;
-const spray = [], wake = [], debris = [], rainDrops = [], stars = [], clouds = [];
+const spray = [], debris = [], rainDrops = [], stars = [], clouds = [];
 for (let i = 0; i < 170; i++) stars.push({ x: rnd(), y: rnd() * 0.55, r: 0.6 + rnd() * 1.4, tw: rnd() * 6.28 });
 for (let i = 0; i < 9; i++) clouds.push({ x: rnd() * 70, y: 0.04 + rnd() * 0.2, w: 130 + rnd() * 220, sp: 0.5 + rnd() });
 for (let i = 0; i < 46; i++) debris.push({ a: rnd() * 6.28, t: rnd(), r: 0.7 + rnd() * 0.9, sp: 2.4 + rnd() * 2.6 });
 for (let i = 0; i < 150; i++) rainDrops.push({ x: rnd(), y: rnd(), v: 0.7 + rnd() * 0.6 });
-let lightning = 0, boltPts = null, sprayAcc = 0, wakeAcc = 0;
+let lightning = 0, boltPts = null;
 
 function resize() {
   const r = stage.getBoundingClientRect();
@@ -1418,7 +1439,16 @@ function Y(y) { return cssH * surfaceFrac - (y - DEPTH) * scale; }
 function hash1(n) { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); }
 
 const surfBins = new Float32Array(260), surfFoam = new Float32Array(260), surfTmp = new Float32Array(260);
+/* last computed surface profile (height + slope), used by drawSea()
+   for the surface line and foam crests */
+let surfX0 = 0, surfBinW = 0.25, surfNb = 0;
+function surfaceSlopeAt(x) {
+  if (surfNb < 3) return 0;
+  const b = clamp(Math.round((x - surfX0) / surfBinW), 1, surfNb - 2);
+  return clamp((surfBins[b + 1] - surfBins[b - 1]) / (2 * surfBinW), -1.6, 1.6);
+}
 function computeSurface(x0, binW, nb) {
+  surfX0 = x0; surfBinW = binW; surfNb = nb;
   for (let b = 0; b < nb; b++) { surfBins[b] = -999; surfFoam[b] = 0; }
   for (let i = 0; i < Nfluid; i++) {
     if (rho[i] < 420 || py[i] > 8.6) continue;
@@ -1803,7 +1833,7 @@ function drawSea() {
     for (let b = 0; b < nb; b++) {
       if (surfFoam[b] > 1.9) {
         const sx = X(x0 + b * binW), sy = Y(surfBins[b]);
-        ctx.beginPath(); ctx.ellipse(sx, sy, binW * scale * 0.55, 2.2, 0, 0, 6.283); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(sx, sy, binW * scale * 0.55, 2.2, Math.atan(-surfaceSlopeAt(x0 + b * binW)), 0, 6.283); ctx.fill();
       }
     }
   }
@@ -1831,8 +1861,7 @@ function drawSea() {
    and lose the alpha accumulation. No pixel readback and no
    per-pixel loop, and the pass is drawn AFTER the ship and tornado
    (see render) so waves pass in front of the hull without hiding
-   it. The white wake/spray lines are drawn later in drawEffects,
-   unchanged. */
+   it. Impact spray is drawn later in drawEffects, unchanged. */
 const PUB_TINTS = 18;
 const pubColors = [];
 for (let i = 0; i < PUB_TINTS; i++) {
@@ -2017,84 +2046,243 @@ function drawDeepSeaBand() {
 
 function drawShip() {
   const mx = shipCenterX(), my = shipCenterY();
+  /* Game over (capsize or tornado capture, including the blow-away
+     flight) draws the ship as a wreck: snapped mast with the fallen
+     top half across the cabin, torn sail and flag, collapsed cabin
+     roof, dark windows, a holed and cracked hull, broken bow and
+     deck, a bent unlit lantern and a tipped crate. Purely graphical;
+     physics, judgement and score are untouched, and restarting
+     rebuilds the intact ship. */
+  const wrecked = state === 'over';
   ctx.save();
   ctx.translate(X(mx), Y(my));
   ctx.rotate(-ship.angle);
   ctx.scale(scale, -scale);
-  /* lantern glow */
-  const lg = ctx.createRadialGradient(-1.78, 0.95, 0.05, -1.78, 0.95, 2.1);
-  lg.addColorStop(0, 'rgba(255,196,110,0.55)');
-  lg.addColorStop(0.4, 'rgba(255,170,80,0.16)');
-  lg.addColorStop(1, 'rgba(255,170,80,0)');
-  ctx.fillStyle = lg;
-  ctx.beginPath(); ctx.arc(-1.78, 0.95, 2.1, 0, 6.283); ctx.fill();
-  /* hull */
+  if (!wrecked) {
+    /* lantern glow */
+    const lg = ctx.createRadialGradient(-1.78, 0.95, 0.05, -1.78, 0.95, 2.1);
+    lg.addColorStop(0, 'rgba(255,196,110,0.55)');
+    lg.addColorStop(0.4, 'rgba(255,170,80,0.16)');
+    lg.addColorStop(1, 'rgba(255,170,80,0)');
+    ctx.fillStyle = lg;
+    ctx.beginPath(); ctx.arc(-1.78, 0.95, 2.1, 0, 6.283); ctx.fill();
+  }
+  /* hull (darker, waterlogged wood once wrecked; jagged broken bow
+     and stern instead of the smooth sheer) */
   const hg = ctx.createLinearGradient(0, 0.5, 0, -0.6);
-  hg.addColorStop(0, '#8a5a34'); hg.addColorStop(0.55, '#6e4525'); hg.addColorStop(1, '#4a2c16');
+  if (wrecked) { hg.addColorStop(0, '#6b4a30'); hg.addColorStop(0.55, '#50331e'); hg.addColorStop(1, '#33200f'); }
+  else { hg.addColorStop(0, '#8a5a34'); hg.addColorStop(0.55, '#6e4525'); hg.addColorStop(1, '#4a2c16'); }
   ctx.fillStyle = hg;
   ctx.beginPath();
-  ctx.moveTo(-1.72, 0.34);
-  ctx.lineTo(1.55, 0.4);
-  ctx.quadraticCurveTo(2.05, 0.44, 2.12, 0.3);
-  ctx.quadraticCurveTo(1.85, -0.28, 1.15, -0.52);
-  ctx.lineTo(-1.3, -0.55);
-  ctx.quadraticCurveTo(-1.72, -0.4, -1.72, 0.34);
-  ctx.closePath(); ctx.fill();
+  if (wrecked) {
+    ctx.moveTo(-1.72, 0.34);
+    ctx.lineTo(1.42, 0.4);
+    ctx.lineTo(1.8, 0.16); ctx.lineTo(1.6, 0.0); ctx.lineTo(1.94, -0.2);
+    ctx.quadraticCurveTo(1.62, -0.44, 1.15, -0.52);
+    ctx.lineTo(-1.3, -0.55);
+    ctx.quadraticCurveTo(-1.7, -0.42, -1.58, -0.06);
+    ctx.lineTo(-1.8, 0.14);
+    ctx.closePath();
+  } else {
+    ctx.moveTo(-1.72, 0.34);
+    ctx.lineTo(1.55, 0.4);
+    ctx.quadraticCurveTo(2.05, 0.44, 2.12, 0.3);
+    ctx.quadraticCurveTo(1.85, -0.28, 1.15, -0.52);
+    ctx.lineTo(-1.3, -0.55);
+    ctx.quadraticCurveTo(-1.72, -0.4, -1.72, 0.34);
+    ctx.closePath();
+  }
+  ctx.fill();
   ctx.strokeStyle = 'rgba(30,17,8,0.8)'; ctx.lineWidth = 0.045; ctx.stroke();
-  /* hull stripe + planks */
-  ctx.strokeStyle = 'rgba(240,214,170,0.75)'; ctx.lineWidth = 0.07;
-  ctx.beginPath(); ctx.moveTo(-1.7, 0.22); ctx.lineTo(1.7, 0.28); ctx.stroke();
+  /* hull stripe + planks (the stripe is torn into segments when wrecked) */
+  ctx.strokeStyle = wrecked ? 'rgba(220,196,158,0.45)' : 'rgba(240,214,170,0.75)'; ctx.lineWidth = 0.07;
+  ctx.beginPath();
+  if (wrecked) {
+    ctx.moveTo(-1.7, 0.22); ctx.lineTo(-0.25, 0.25);
+    ctx.moveTo(0.32, 0.16); ctx.lineTo(1.52, 0.3);
+  } else { ctx.moveTo(-1.7, 0.22); ctx.lineTo(1.7, 0.28); }
+  ctx.stroke();
   ctx.strokeStyle = 'rgba(40,22,10,0.45)'; ctx.lineWidth = 0.03;
   for (const yy of [-0.08, -0.3]) {
     ctx.beginPath(); ctx.moveTo(-1.62, yy); ctx.quadraticCurveTo(0, yy - 0.08, 1.55, yy + 0.12); ctx.stroke();
   }
-  /* deck */
-  ctx.fillStyle = '#a97a4b';
-  ctx.fillRect(-1.68, 0.34, 3.3, 0.09);
-  /* cabin */
-  ctx.fillStyle = '#7d5433';
+  if (wrecked) {
+    /* hole stove in the hull side, with splintered edges */
+    ctx.fillStyle = '#160b04';
+    ctx.beginPath();
+    ctx.moveTo(-0.74, -0.02); ctx.lineTo(-0.4, 0.1); ctx.lineTo(-0.16, -0.13);
+    ctx.lineTo(-0.32, -0.38); ctx.lineTo(-0.68, -0.35);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(214,178,128,0.85)'; ctx.lineWidth = 0.035;
+    ctx.beginPath();
+    ctx.moveTo(-0.74, -0.02); ctx.lineTo(-0.9, 0.06);
+    ctx.moveTo(-0.4, 0.1); ctx.lineTo(-0.42, 0.26);
+    ctx.moveTo(-0.16, -0.13); ctx.lineTo(0.0, -0.06);
+    ctx.moveTo(-0.32, -0.38); ctx.lineTo(-0.28, -0.54);
+    ctx.stroke();
+    /* cracks running from the deck down to the keel */
+    ctx.strokeStyle = 'rgba(18,9,3,0.92)'; ctx.lineWidth = 0.05;
+    ctx.beginPath();
+    ctx.moveTo(0.58, 0.4); ctx.lineTo(0.44, 0.12); ctx.lineTo(0.64, -0.1);
+    ctx.lineTo(0.46, -0.36); ctx.lineTo(0.6, -0.54);
+    ctx.moveTo(0.52, 0.04); ctx.lineTo(0.16, -0.1); ctx.lineTo(-0.08, -0.02);
+    ctx.moveTo(-1.14, 0.34); ctx.lineTo(-1.0, 0.06); ctx.lineTo(-1.2, -0.24);
+    ctx.stroke();
+  }
+  /* deck (a broken plank kicked up out of the gap when wrecked) */
+  ctx.fillStyle = wrecked ? '#8a6540' : '#a97a4b';
+  if (wrecked) {
+    ctx.fillRect(-1.68, 0.34, 2.1, 0.09);
+    ctx.fillRect(1.28, 0.34, 0.34, 0.09);
+    ctx.beginPath();
+    ctx.moveTo(0.48, 0.4); ctx.lineTo(1.22, 0.82); ctx.lineTo(1.3, 0.74); ctx.lineTo(0.62, 0.34);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(50,30,14,0.7)'; ctx.lineWidth = 0.03; ctx.stroke();
+  } else {
+    ctx.fillRect(-1.68, 0.34, 3.3, 0.09);
+  }
+  /* cabin (roof collapsed and sagging, windows dark and cracked) */
+  ctx.fillStyle = wrecked ? '#64432a' : '#7d5433';
   ctx.fillRect(-0.55, 0.43, 1.05, 0.62);
-  ctx.fillStyle = '#5d3c21';
+  ctx.fillStyle = wrecked ? '#46301c' : '#5d3c21';
   ctx.beginPath();
-  ctx.moveTo(-0.68, 1.05); ctx.lineTo(0.62, 1.05); ctx.lineTo(0.45, 1.24); ctx.lineTo(-0.5, 1.24);
+  if (wrecked) {
+    ctx.moveTo(-0.68, 0.98); ctx.lineTo(0.62, 0.8); ctx.lineTo(0.46, 1.0);
+    ctx.lineTo(-0.02, 0.92); ctx.lineTo(-0.5, 1.12);
+  } else {
+    ctx.moveTo(-0.68, 1.05); ctx.lineTo(0.62, 1.05); ctx.lineTo(0.45, 1.24); ctx.lineTo(-0.5, 1.24);
+  }
   ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#ffd98f';
+  ctx.fillStyle = wrecked ? '#241708' : '#ffd98f';
   ctx.fillRect(-0.32, 0.62, 0.34, 0.3);
   ctx.fillRect(0.16, 0.62, 0.24, 0.3);
   ctx.strokeStyle = 'rgba(50,30,14,0.9)'; ctx.lineWidth = 0.035;
   ctx.strokeRect(-0.32, 0.62, 0.34, 0.3); ctx.strokeRect(0.16, 0.62, 0.24, 0.3);
-  /* mast + furled sail + flag */
-  ctx.strokeStyle = '#4a2f1a'; ctx.lineWidth = 0.07;
-  ctx.beginPath(); ctx.moveTo(0.95, 0.4); ctx.lineTo(0.95, 2.55); ctx.stroke();
-  ctx.lineWidth = 0.05;
-  ctx.beginPath(); ctx.moveTo(0.95, 0.78); ctx.lineTo(-0.15, 1.28); ctx.stroke();
-  ctx.fillStyle = '#e8ddc8';
-  ctx.beginPath();
-  ctx.moveTo(0.92, 0.82); ctx.lineTo(-0.1, 1.3); ctx.lineTo(0.05, 1.06); ctx.lineTo(0.9, 0.66);
-  ctx.closePath(); ctx.fill();
-  const flutter = Math.sin(simTime * 11) * 0.09 + Math.sin(simTime * 17.3) * 0.05;
-  const wind = clamp(0.4 + Math.abs(shipSpeed()) * 0.14, 0.4, 1.25);
-  ctx.fillStyle = '#d8553f';
-  ctx.beginPath();
-  ctx.moveTo(0.95, 2.55);
-  ctx.quadraticCurveTo(0.95 - 0.34 * wind, 2.52 + flutter, 0.95 - 0.62 * wind, 2.42 + flutter * 1.6);
-  ctx.quadraticCurveTo(0.95 - 0.3 * wind, 2.36 + flutter * 0.6, 0.95, 2.34);
-  ctx.closePath(); ctx.fill();
-  /* lantern post */
+  if (wrecked) {
+    ctx.strokeStyle = 'rgba(200,220,230,0.55)'; ctx.lineWidth = 0.022;
+    ctx.beginPath();
+    ctx.moveTo(-0.32, 0.62); ctx.lineTo(0.02, 0.92);
+    ctx.moveTo(0.02, 0.62); ctx.lineTo(-0.3, 0.9);
+    ctx.moveTo(0.16, 0.78); ctx.lineTo(0.4, 0.66);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(18,9,3,0.85)'; ctx.lineWidth = 0.04;
+    ctx.beginPath();
+    ctx.moveTo(0.44, 0.98); ctx.lineTo(0.34, 0.7); ctx.lineTo(0.46, 0.44);
+    ctx.stroke();
+  }
+  if (!wrecked) {
+    /* mast + furled sail + flag */
+    ctx.strokeStyle = '#4a2f1a'; ctx.lineWidth = 0.07;
+    ctx.beginPath(); ctx.moveTo(0.95, 0.4); ctx.lineTo(0.95, 2.55); ctx.stroke();
+    ctx.lineWidth = 0.05;
+    ctx.beginPath(); ctx.moveTo(0.95, 0.78); ctx.lineTo(-0.15, 1.28); ctx.stroke();
+    ctx.fillStyle = '#e8ddc8';
+    ctx.beginPath();
+    ctx.moveTo(0.92, 0.82); ctx.lineTo(-0.1, 1.3); ctx.lineTo(0.05, 1.06); ctx.lineTo(0.9, 0.66);
+    ctx.closePath(); ctx.fill();
+    const flutter = Math.sin(simTime * 11) * 0.09 + Math.sin(simTime * 17.3) * 0.05;
+    const wind = clamp(0.4 + Math.abs(shipSpeed()) * 0.14, 0.4, 1.25);
+    ctx.fillStyle = '#d8553f';
+    ctx.beginPath();
+    ctx.moveTo(0.95, 2.55);
+    ctx.quadraticCurveTo(0.95 - 0.34 * wind, 2.52 + flutter, 0.95 - 0.62 * wind, 2.42 + flutter * 1.6);
+    ctx.quadraticCurveTo(0.95 - 0.3 * wind, 2.36 + flutter * 0.6, 0.95, 2.34);
+    ctx.closePath(); ctx.fill();
+  } else {
+    /* snapped mast: splintered stump, the fallen top half lying
+       diagonally across the cabin roof toward the stern */
+    ctx.strokeStyle = '#3d2716'; ctx.lineCap = 'round';
+    ctx.lineWidth = 0.085;
+    ctx.beginPath(); ctx.moveTo(0.95, 0.4); ctx.lineTo(0.95, 1.4); ctx.stroke();
+    ctx.lineWidth = 0.06;
+    ctx.beginPath(); ctx.moveTo(0.95, 1.38); ctx.lineTo(-0.88, 0.6); ctx.stroke();
+    ctx.lineCap = 'butt';
+    /* splinters at the break */
+    ctx.strokeStyle = 'rgba(214,178,128,0.9)'; ctx.lineWidth = 0.03;
+    ctx.beginPath();
+    ctx.moveTo(0.95, 1.4); ctx.lineTo(0.86, 1.58);
+    ctx.moveTo(0.95, 1.4); ctx.lineTo(0.98, 1.62);
+    ctx.moveTo(0.95, 1.4); ctx.lineTo(1.08, 1.54);
+    ctx.stroke();
+    /* torn sail hanging in tatters from the fallen mast */
+    ctx.fillStyle = 'rgba(207,194,168,0.95)';
+    ctx.beginPath();
+    ctx.moveTo(0.72, 1.28); ctx.lineTo(0.02, 0.98); ctx.lineTo(-0.08, 0.6);
+    ctx.lineTo(0.14, 0.78); ctx.lineTo(0.3, 0.56); ctx.lineTo(0.44, 0.8);
+    ctx.lineTo(0.6, 0.64); ctx.lineTo(0.66, 0.92);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(120,104,78,0.8)'; ctx.lineWidth = 0.025;
+    ctx.beginPath();
+    ctx.moveTo(0.5, 1.16); ctx.lineTo(0.42, 0.82);
+    ctx.moveTo(0.24, 1.06); ctx.lineTo(0.18, 0.76);
+    ctx.stroke();
+    /* torn flag drooping from the fallen masthead */
+    ctx.fillStyle = 'rgba(176,66,48,0.95)';
+    ctx.beginPath();
+    ctx.moveTo(-0.88, 0.6); ctx.lineTo(-1.24, 0.48); ctx.lineTo(-1.04, 0.42);
+    ctx.lineTo(-1.18, 0.32); ctx.lineTo(-0.9, 0.4);
+    ctx.closePath(); ctx.fill();
+    /* slack, half-broken rigging */
+    ctx.strokeStyle = 'rgba(40,26,14,0.65)'; ctx.lineWidth = 0.03;
+    ctx.beginPath();
+    ctx.moveTo(0.95, 1.38);
+    ctx.quadraticCurveTo(1.42, 0.72, 1.68, 0.42);
+    ctx.moveTo(0.95, 1.38);
+    ctx.quadraticCurveTo(0.78, 1.05, 0.66, 0.86);
+    ctx.stroke();
+  }
+  /* lantern post (bent, lantern out, when wrecked) */
   ctx.strokeStyle = '#3c2716'; ctx.lineWidth = 0.05;
-  ctx.beginPath(); ctx.moveTo(-1.66, 0.4); ctx.lineTo(-1.78, 1.02); ctx.stroke();
-  ctx.fillStyle = '#ffca7a';
+  ctx.beginPath();
+  if (wrecked) { ctx.moveTo(-1.66, 0.4); ctx.lineTo(-1.56, 0.7); ctx.lineTo(-1.76, 0.96); }
+  else { ctx.moveTo(-1.66, 0.4); ctx.lineTo(-1.78, 1.02); }
+  ctx.stroke();
+  ctx.fillStyle = wrecked ? '#4a3a28' : '#ffca7a';
   ctx.beginPath(); ctx.arc(-1.78, 0.95, 0.11, 0, 6.283); ctx.fill();
   ctx.strokeStyle = 'rgba(60,38,18,0.95)'; ctx.lineWidth = 0.03;
   ctx.strokeRect(-1.9, 0.82, 0.24, 0.27);
-  /* crates */
-  ctx.fillStyle = '#96683c'; ctx.fillRect(-1.45, 0.43, 0.42, 0.36);
-  ctx.strokeStyle = 'rgba(50,30,14,0.7)'; ctx.lineWidth = 0.03;
-  ctx.strokeRect(-1.45, 0.43, 0.42, 0.36);
+  if (wrecked) {
+    ctx.strokeStyle = 'rgba(200,220,230,0.5)'; ctx.lineWidth = 0.02;
+    ctx.beginPath();
+    ctx.moveTo(-1.88, 0.84); ctx.lineTo(-1.68, 1.06);
+    ctx.moveTo(-1.68, 0.84); ctx.lineTo(-1.86, 1.04);
+    ctx.stroke();
+  }
+  /* crates (one tipped over with its lid off when wrecked) */
+  if (!wrecked) {
+    ctx.fillStyle = '#96683c'; ctx.fillRect(-1.45, 0.43, 0.42, 0.36);
+    ctx.strokeStyle = 'rgba(50,30,14,0.7)'; ctx.lineWidth = 0.03;
+    ctx.strokeRect(-1.45, 0.43, 0.42, 0.36);
+  } else {
+    ctx.save();
+    ctx.translate(-1.24, 0.56); ctx.rotate(0.55);
+    ctx.fillStyle = '#7c5634'; ctx.fillRect(-0.21, -0.18, 0.42, 0.36);
+    ctx.strokeStyle = 'rgba(50,30,14,0.8)'; ctx.lineWidth = 0.03;
+    ctx.strokeRect(-0.21, -0.18, 0.42, 0.36);
+    ctx.beginPath(); ctx.moveTo(-0.21, -0.18); ctx.lineTo(0.21, 0.18); ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle = '#8a6540';
+    ctx.beginPath();
+    ctx.moveTo(-1.62, 0.44); ctx.lineTo(-1.28, 0.56); ctx.lineTo(-1.24, 0.48); ctx.lineTo(-1.58, 0.38);
+    ctx.closePath(); ctx.fill();
+    /* splintered debris drifting with the wreck */
+    ctx.fillStyle = 'rgba(150,104,60,0.85)';
+    for (const [dx2, dy2, ra] of [[2.05, -0.42, 0.5], [-2.0, 0.02, -0.4], [0.95, -0.78, 0.25], [-0.7, -0.72, -0.3]]) {
+      ctx.save();
+      ctx.translate(dx2, dy2); ctx.rotate(ra);
+      ctx.fillRect(-0.22, -0.035, 0.44, 0.07);
+      ctx.restore();
+    }
+  }
   ctx.restore();
 }
 
+
+let sternSprayAcc = 0;
 function emitSpray(x, y, n, spread, power) {
+  /* spray fan: stern spray while thrusting, impacts, tornado capture.
+     Grains are ballistic once emitted (gravity in drawEffects); they
+     never follow the water surface, and there is no wake-foam band. */
   for (let i = 0; i < n; i++) {
     if (spray.length > 420) return;
     spray.push({
@@ -2106,17 +2294,6 @@ function emitSpray(x, y, n, spread, power) {
   }
 }
 function drawEffects(dt) {
-  /* wake foam (all modes, public included: the white wake/spray
-     line at splashdown is drawn as before) */
-  for (let i = wake.length - 1; i >= 0; i--) {
-    const w = wake[i]; w.life += dt;
-    if (w.life > w.max) { wake.splice(i, 1); continue; }
-    const t = w.life / w.max;
-    ctx.fillStyle = `rgba(205,238,248,${(0.34 * (1 - t)).toFixed(3)})`;
-    ctx.beginPath();
-    ctx.ellipse(X(w.x), Y(w.y), scale * (0.3 + t * 0.9), scale * 0.07 * (1 + t), 0, 0, 6.283);
-    ctx.fill();
-  }
   /* spray */
   ctx.fillStyle = 'rgba(222,245,252,0.85)';
   for (let i = spray.length - 1; i >= 0; i--) {
@@ -2193,7 +2370,9 @@ function render(dt) {
     drawShip();
   }
   drawEffects(dt);
-  if (paused) {
+  /* slight dimming while stopped on the start screen, same as pause;
+     it lifts the moment the run starts (DOM title/HUD stay bright) */
+  if (paused || state === 'ready') {
     ctx.fillStyle = 'rgba(3,12,20,0.35)'; ctx.fillRect(0, 0, cssW, cssH);
   }
 }
@@ -2204,7 +2383,7 @@ let AC = null, masterGain = null, windGain = null, windFilter = null;
 let thrustGain = null, thrustOsc = null, thrustNoiseGain = null;
 let muted = false, splashCooldown = 0, creakCooldown = 0;
 function initAudio() {
-  if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
+  if (AC) { if (AC.state === 'suspended' && !paused) AC.resume(); return; }
   const ACtor = window.AudioContext || window.webkitAudioContext;
   if (!ACtor) return;
   AC = new ACtor();
@@ -2261,7 +2440,7 @@ function audioUpdate(dt) {
   splashCooldown -= dt; creakCooldown -= dt;
 }
 function audioSplash(strength) {
-  if (!AC || splashCooldown > 0) return;
+  if (!AC || paused || splashCooldown > 0) return;
   splashCooldown = 0.16;
   const t = AC.currentTime;
   const src = AC.createBufferSource(); src.buffer = AC._noiseBuf;
@@ -2276,7 +2455,7 @@ function audioSplash(strength) {
   src.start(t, Math.random() * 1.2); src.stop(t + 0.36);
 }
 function audioCreak(strength) {
-  if (!AC || creakCooldown > 0) return;
+  if (!AC || paused || creakCooldown > 0) return;
   creakCooldown = 1.3;
   const t = AC.currentTime;
   const o = AC.createOscillator(); o.type = 'triangle';
@@ -2320,6 +2499,8 @@ function audioGameOver() {
 const hudDist = $('hudDist'), hudBest = $('hudBest'), hudSpeed = $('hudSpeed');
 const gapLabel = $('gapLabel'), gapFill = $('gapFill'), hintEl = $('hint'), hudDiff = $('hudDiff');
 const statsChip = $('statsChip'), panelStats = $('panelStats');
+const pauseResumeEl = $('pauseResume');
+let pauseResumeShown = false;
 let hintText = '';
 function setHint(text, warn) {
   if (text === hintText) return;
@@ -2358,6 +2539,16 @@ let fpsEma = 60, stepMsEma = 0, statsTimer = 0;
 const capsizeWarn = $('capsizeWarn');
 let capsizeWarnText = '';
 function updateHud(dt) {
+  /* blinking centre prompt while paused mid-run, however the pause
+     started (止める button, hidden tab, lost window focus); it is
+     synced here every frame so resuming, returning to the ready
+     screen or game over all hide it, and it never shows on the
+     ready / game-over screens */
+  const showPauseResume = paused && state === 'run';
+  if (showPauseResume !== pauseResumeShown) {
+    pauseResumeShown = showPauseResume;
+    pauseResumeEl.classList.toggle('show', showPauseResume);
+  }
   hudDist.textContent = Math.floor(distance);
   hudBest.textContent = Math.floor(best);
   const spNow = shipSpeed();
@@ -2576,6 +2767,11 @@ window.addEventListener('keyup', e => {
 window.addEventListener('blur', () => {
   /* a keyup/pointerup may never arrive after focus loss */
   clearPressSources();
+  /* losing window focus (another window/app takes over, not just a
+     hidden tab) pauses a run in progress, exactly like the 止める
+     button; the ready screen and game over are left as they are.
+     Resuming is the usual pause resume: press anywhere and hold. */
+  if (state === 'run' && !paused) togglePause(true);
   sKeyHeld = false;
   cornerPointer = null;
   cancelUnlockHold();
@@ -2597,6 +2793,22 @@ function togglePause(force) {
   paused = force === true ? true : !paused;
   $('btnPause').textContent = paused ? '再開' : '止める';
   clearPressSources();
+  /* pausing silences everything (wind, thrust and any one-shot still
+     ringing): suspend the whole context and drop the loop gains, so
+     nothing is left sounding while stopped. Resuming restarts the
+     context and audioUpdate() brings the levels back next frame.
+     The mute setting (masterGain) is not touched either way. */
+  if (AC) {
+    if (paused) {
+      const t = AC.currentTime;
+      if (windGain) windGain.gain.setTargetAtTime(0, t, 0.05);
+      if (thrustGain) thrustGain.gain.setTargetAtTime(0, t, 0.05);
+      if (thrustNoiseGain) thrustNoiseGain.gain.setTargetAtTime(0, t, 0.05);
+      if (AC.state === 'running') AC.suspend();
+    } else if (AC.state === 'suspended') {
+      AC.resume();
+    }
+  }
   updateHint();
 }
 /* UI buttons blur after use so a following Space press thrusts /
@@ -2842,21 +3054,18 @@ function frame(now) {
     if ((Math.abs(ship.omega) > 0.6 || Math.abs(ship.angle) > 0.95) && state === 'run') {
       audioCreak(0.03 + Math.abs(ship.omega) * 0.05);
     }
-    /* stern spray + wake while thrusting / moving */
+    /* stern spray while thrusting: grains thrown backward off the
+       stern, stronger as speed builds; frame-rate independent rate */
     if (pressing && state === 'run') {
-      sprayAcc += dtReal * 110;
-      while (sprayAcc >= 1) {
-        sprayAcc -= 1;
-        emitSpray(ship.sx - 0.4, ship.sy - 0.25, 1, 1.4, 1.6 + shipSpeed() * 0.22);
+      sternSprayAcc += dtReal * 75;
+      const nSpray = Math.floor(sternSprayAcc);
+      if (nSpray > 0) {
+        sternSprayAcc -= nSpray;
+        emitSpray(ship.sx - 0.35, ship.sy + 0.05, nSpray, 1.6,
+          1.6 + Math.min(2.2, Math.max(0, shipSpeed()) * 0.14));
       }
-    }
-    if (Math.abs(shipSpeed()) > 1.6 && ship.fracS > 0.12) {
-      wakeAcc += dtReal * Math.abs(shipSpeed()) * 4;
-      while (wakeAcc >= 1) {
-        wakeAcc -= 1;
-        wake.push({ x: ship.sx - 0.7, y: DEPTH - 0.3 + (rnd() - 0.5) * 0.15, life: 0, max: 1.6 + rnd() });
-        if (wake.length > 130) wake.shift();
-      }
+    } else {
+      sternSprayAcc = 0;
     }
     /* spray trailing the ship as it is wound up the funnel */
     if (blowActive && !blowDone && blowT < blowDur * 0.55) {
