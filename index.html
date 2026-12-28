@@ -202,8 +202,15 @@
     font-size: 17px; font-weight: 800; letter-spacing: .06em;
     box-shadow: 0 8px 24px rgba(240,140,46,.35);
   }
+  .btn-primary { transition: opacity .25s, filter .25s; }
   .btn-primary:hover { filter: brightness(1.06); }
   .btn-primary:active { transform: translateY(1px); }
+  /* while the game-over input lock runs (result panel still fading
+     in, plus a short grace) the button is visibly dimmed and inert;
+     it brightens when a press will be accepted again */
+  .btn-primary.locked { opacity: .55; filter: saturate(.55); box-shadow: none; cursor: default; }
+  .btn-primary.locked:hover { filter: saturate(.55); }
+  .btn-primary.locked:active { transform: none; }
 
   /* ---------- settings panel ---------- */
   .panel {
@@ -521,7 +528,7 @@ const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matc
     "waterForce":4,"drag":4,"bounce":5,"torque":5,"viscosity":500,"hRatio":2,
     "stiffness":1000,"buoyancy":4,"maxGap":20,"startGap":20,"renderR":1,
     "diffMaxDist":1000,"roughness":0,"roughnessMax":4,"tornadoMul":1,
-    "tornadoMulMax":2,"tornadoLift":0,"tornadoLiftMax":3,"frontWave":0,
+    "tornadoMulMax":1.5,"tornadoLift":0,"tornadoLiftMax":3,"frontWave":0,
     "frontWaveMax":8,"frontInterval":6,"frontIntervalMax":4,"frontChaos":0,
     "frontChaosMax":1,"capsizeContact":10}
    Difficulty is distance-based: the level rises every 100 m
@@ -546,7 +553,7 @@ const DEFAULTS = {
   buoyancy: 4, renderR: 1, maxGap: 20, startGap: 20,
   diffMaxDist: 1000,
   roughness: 0, roughnessMax: 4, roughnessCurve: 'log',
-  tornadoMul: 1, tornadoMulMax: 2, tornadoMulCurve: 'exp',
+  tornadoMul: 1, tornadoMulMax: 1.5, tornadoMulCurve: 'exp',
   tornadoLift: 0, tornadoLiftMax: 3, tornadoLiftCurve: 'linear',
   frontWave: 0, frontWaveMax: 8, frontWaveCurve: 'linear',
   frontInterval: 6, frontIntervalMax: 4, frontIntervalCurve: 'exp',
@@ -663,6 +670,47 @@ let settingsUnlocked = false;
 let simTime = 0, elapsed = 0, distance = 0, best = 0, totalShift = 0;
 let tornadoX = 0;
 let capsizeTimer = 0, overTimer = -1, overReason = '';
+/* Game-over input lock: from the moment the run ends until the
+   result panel has fully faded in (GO_PANEL_FADE, matching the
+   .gameover gofade animation) plus a short grace
+   (GO_INPUT_GRACE), no gameplay input advances to the ready
+   screen -- not a screen press, not a thrust key, not R, and not
+   the もう一度 button itself. A press that began before or during
+   the lock and is simply held through its expiry does not count
+   either; advancing takes a fresh press after the lock ends, and
+   then any button works as before. The lock timer runs on the
+   same frame clock as overTimer (it pauses with the game and
+   while the tab is hidden), so it can never expire before the
+   panel is actually on screen. Physics and balance are untouched;
+   this only gates the transition out of the game-over state. */
+const GO_PANEL_FADE = 0.35, GO_INPUT_GRACE = 0.9;
+let overLockTimer = 0;
+/* A pointer / Space / Enter press on the もう一度 button that began
+   during the lock can still produce a click when it is released
+   (or, for Enter, on key repeats) after the lock expires; these
+   flags remember such a tainted activation so that click is
+   ignored too. A fresh press after the lock clears them. */
+let restartPointerClickBlocked = false, restartKeyClickBlocked = false;
+const activationKeysHeld = new Set();     /* Space/Enter currently held */
+const restartBlockedKeysHeld = new Set(); /* tainted ones still held */
+function overInputLocked() { return state === 'over' && overLockTimer > 0; }
+function syncRestartLockUI() {
+  const b = $('btnRestart'), locked = overInputLocked();
+  b.classList.toggle('locked', locked);
+  if (locked) b.setAttribute('aria-disabled', 'true');
+  else b.removeAttribute('aria-disabled');
+}
+function markRestartKeyBlocked(code) {
+  restartKeyClickBlocked = true;
+  restartBlockedKeysHeld.add(code);
+}
+function clearOverInputLock() {
+  overLockTimer = 0;
+  restartPointerClickBlocked = false;
+  restartKeyClickBlocked = false;
+  restartBlockedKeysHeld.clear();
+  syncRestartLockUI();
+}
 /* Tornado-capture blow-away: a purely presentational scripted flight
    that starts only after the capture game over is already decided.
    It never feeds back into capture judgement, score or balance. */
@@ -727,7 +775,7 @@ function initSim() {
   blowActive = false; blowT = 0; blowDone = false;
   hullContact = 0; hullContactEma = 0; recoveryActive = false;
   frontWaves.length = 0; frontWaveTimer = 2.4;
-  state = 'ready'; clearPressSources();
+  state = 'ready'; clearPressSources(); clearOverInputLock();
   camX = shipCenterX() + 3.2;
   spray.length = 0;
   $('gameOver').classList.remove('show');
@@ -1357,10 +1405,10 @@ function endRun(reason) {
     /* Capture is already decided above; from here the ship is simply
        shown being wound up the funnel, tumbling, and flung off the
        top-left of the screen. The game-over card waits until the
-       ship has essentially left the frame (any fresh press returns
-       to the ready screen at once, R restarts straight into a run).
-       Capsize
-       keeps the old behaviour and timing. */
+       ship has essentially left the frame. Capsize keeps its old
+       timing. Either way, input stays locked until the card has
+       fully appeared plus a short grace (see overLockTimer), so
+       the result cannot be skipped past unseen. */
     blowActive = true; blowDone = false; blowT = 0;
     blowDur = reducedMotion ? 1.5 : 2.0;
     overTimer = blowDur * 0.9;
@@ -1377,6 +1425,13 @@ function endRun(reason) {
     blowFlingX = viewW * 0.34 + 3;
     emitSpray(blowX0, Math.min(blowY0, DEPTH + 0.2), 26, 3.2, 1.6);
   }
+  /* Lock input until the result panel (shown when overTimer runs
+     out) has finished fading in, plus the grace. A Space/Enter
+     already held at this moment is tainted as well: its release /
+     repeats must not activate もう一度 after the lock expires. */
+  overLockTimer = overTimer + GO_PANEL_FADE + GO_INPUT_GRACE;
+  for (const code of activationKeysHeld) markRestartKeyBlocked(code);
+  syncRestartLockUI();
   audioGameOver();
   updateHint();
 }
@@ -2606,10 +2661,14 @@ function updateHud(dt) {
    ready screen, and — while paused with the 止める button — resumes
    the run from where it stopped; in both cases the game moves at
    the moment the press goes down and that same held press keeps
-   thrusting, no re-press needed. After game over, a fresh press
-   anywhere (any mouse button, touch, or thrust key) returns to the
-   ready screen — but that same held press does not then start the
-   run; starting takes another fresh press. Callers filter out
+   thrusting, no re-press needed. After game over, input is first
+   locked until the result panel has fully appeared plus a short
+   grace (overLockTimer): presses during the lock, and holds that
+   merely continue past its expiry, do nothing. Once the lock has
+   ended, a fresh press anywhere (any mouse button, touch, or
+   thrust key) returns to the ready screen — but that same held
+   press does not then start the run; starting takes another fresh
+   press. Callers filter out
    presses that belong to UI (mute / pause / settings buttons, the
    open settings panel, the owner's unlock gestures) so those keep
    their own jobs and never start, resume or leave game over by
@@ -2620,6 +2679,10 @@ function pressStart(source) {
   initAudio();
   if (panelOpen() && (paused || state !== 'run')) return;
   if (state === 'over') {
+    /* Still showing the result: ignore the press entirely. It is
+       not remembered, so holding it past the lock's expiry does
+       not advance either — a fresh press afterwards does. */
+    if (overInputLocked()) return;
     /* Return to the ready screen only: the press source is NOT
        added, so holding this press down cannot start the run —
        a fresh press on the ready screen does that (and thrusts). */
@@ -2779,9 +2842,13 @@ function isTypingTarget(t) {
    hold), M (mute), P (pause), R (explicit restart). Modifier-only
    keys (Ctrl/Alt/Meta), Tab, Escape and the function keys are left
    to the browser/OS, as is any Ctrl/Alt/Meta combination. After
-   game over any of these thrust keys returns to the ready screen
-   (the held key does not then start the run; Space/Enter on a
-   focused UI button still operates that button instead). */
+   game over — once the result-panel input lock has ended — any of
+   these thrust keys returns to the ready screen (the held key does
+   not then start the run; Space/Enter on a focused UI button still
+   operates that button instead, except that もう一度 itself is
+   inert while the lock runs, and a Space/Enter hold that began
+   before or during the lock cannot activate it afterwards). R is
+   likewise inert during the lock. */
 function isThrustKey(code) {
   if (code === 'KeyS' || code === 'KeyM' || code === 'KeyP' || code === 'KeyR') return false;
   return code === 'Space' || code === 'Enter' || code === 'NumpadEnter' ||
@@ -2792,6 +2859,11 @@ function isThrustKey(code) {
 window.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return; /* browser/OS shortcuts */
   const typing = isTypingTarget(e.target);
+  /* remember held Space/Enter so a hold spanning game over can be
+     tainted for the もう一度 button (see endRun) */
+  if (!typing && (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter')) {
+    activationKeysHeld.add(e.code);
+  }
   if (e.code === 'KeyS') {
     /* owner unlock for the hidden settings button (not shown on
        screen): S must be held for a full 2 s while the screen is
@@ -2808,14 +2880,19 @@ window.addEventListener('keydown', e => {
   const buttonKey = btn && (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter');
   if (e.repeat) {
     /* a held thrust key is already counted; just keep its repeats
-       from scrolling the page or triggering quick-find */
+       from scrolling the page or triggering quick-find. Repeats
+       also never advance past game over, however long the key is
+       held through the input lock. */
+    if (buttonKey && btn.id === 'btnRestart' && overInputLocked()) markRestartKeyBlocked(e.code);
     if (isThrustKey(e.code) && !buttonKey) e.preventDefault();
     return;
   }
   if (e.code === 'KeyM') { toggleMute(); return; }
   if (e.code === 'KeyP') { togglePause(); return; }
   if (e.code === 'KeyR') {
-    /* explicit restart: rebuild now and thrust while R stays held */
+    /* explicit restart: rebuild now and thrust while R stays held;
+       inert while the game-over result is still being shown */
+    if (overInputLocked()) return;
     if (panelOpen()) return;
     if (paused) togglePause();
     initSim();
@@ -2823,18 +2900,39 @@ window.addEventListener('keydown', e => {
     return;
   }
   if (!isThrustKey(e.code)) return;
-  if (buttonKey) return; /* Space/Enter on a focused UI button operates that button */
+  if (buttonKey) {
+    /* Space/Enter on a focused UI button operates that button.
+       On もう一度, remember whether this press began during the
+       input lock: its click (on release for Space, immediately
+       and on repeats for Enter) must then be ignored, while a
+       fresh press after the lock clears any stale taint. */
+    if (btn.id === 'btnRestart') {
+      if (overInputLocked()) markRestartKeyBlocked(e.code);
+      else { restartKeyClickBlocked = false; restartBlockedKeysHeld.clear(); }
+    }
+    return;
+  }
   if (panelOpen() && (paused || state !== 'run')) return;
   e.preventDefault();
   pressStart('key:' + e.code); /* after game over: back to the ready screen */
 });
 window.addEventListener('keyup', e => {
   pressEnd('key:' + e.code);
+  activationKeysHeld.delete(e.code);
+  /* Enter activates on keydown, so once it is released its taint is
+     spent; Space activates on keyup, so keep its taint until the
+     click handler has consumed (and rejected) that click. */
+  if (restartBlockedKeysHeld.delete(e.code) && e.code !== 'Space' &&
+      restartBlockedKeysHeld.size === 0) {
+    restartKeyClickBlocked = false;
+  }
   if (e.code === 'KeyS') { sKeyHeld = false; cancelUnlockHold(); }
 });
 window.addEventListener('blur', () => {
   /* a keyup/pointerup may never arrive after focus loss */
   clearPressSources();
+  activationKeysHeld.clear();
+  restartBlockedKeysHeld.clear();
   /* losing window focus (another window/app takes over, not just a
      hidden tab) pauses a run in progress, exactly like the 止める
      button; the ready screen and game over are left as they are.
@@ -2848,6 +2946,10 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden && state === 'run' && !paused) togglePause(true);
 });
 function restart() {
+  /* backstop for every restart path (もう一度, the settings
+     panel's reset button, pressStart): while the game-over result
+     is still being shown, nothing returns to the ready screen */
+  if (overInputLocked()) return;
   initAudio();
   initSim();
   if (paused) togglePause();
@@ -2883,11 +2985,36 @@ function togglePause(force) {
    starts instead of re-triggering the focused button. */
 $('btnMute').addEventListener('click', e => { initAudio(); toggleMute(); e.currentTarget.blur(); });
 $('btnPause').addEventListener('click', e => { togglePause(); e.currentTarget.blur(); });
+/* Record whether a pointer press on もう一度 began during the
+   input lock: the click it produces on release is then ignored
+   even if the lock expired while it was held. A fresh press after
+   the lock clears any stale taint (e.g. a blocked press released
+   outside the button, which never produced a click). Middle/right
+   presses produce no click and go through pressStart instead,
+   which the lock already gates. */
+$('btnRestart').addEventListener('pointerdown', e => {
+  if (e.button === 0) restartPointerClickBlocked = overInputLocked();
+});
+$('btnRestart').addEventListener('pointercancel', () => {
+  restartPointerClickBlocked = false;
+});
 $('btnRestart').addEventListener('click', e => {
   /* Rebuild the sea and return to the ready screen (unpausing too,
      if paused), like any other press after game over. The next
-     press anywhere starts the run and thrusts while held. */
+     press anywhere starts the run and thrusts while held. During
+     the input lock the button is inert, and so is a click from a
+     press that began during the lock (detail > 0: pointer;
+     detail 0: Space/Enter or assistive activation). */
   if (state !== 'over') return;
+  const pointerClick = e.detail > 0;
+  if (overInputLocked() ||
+      (pointerClick && restartPointerClickBlocked) ||
+      (!pointerClick && restartKeyClickBlocked)) {
+    if (pointerClick) restartPointerClickBlocked = false;
+    else if (restartBlockedKeysHeld.size === 0) restartKeyClickBlocked = false;
+    e.currentTarget.blur();
+    return;
+  }
   restart();
   e.currentTarget.blur();
 });
@@ -3161,6 +3288,16 @@ function frame(now) {
         $('gameOver').classList.add('show');
       }
     }
+    /* the input lock outlasts the panel's fade-in by the grace;
+       when it ends the もう一度 button brightens (syncRestartLockUI)
+       and any fresh press advances again */
+    if (state === 'over' && overLockTimer > 0) {
+      overLockTimer -= dtReal;
+      if (overLockTimer <= 0) {
+        overLockTimer = 0;
+        syncRestartLockUI();
+      }
+    }
     audioUpdate(dtReal);
   }
   render(Math.min(dtReal, 0.05));
@@ -3206,6 +3343,8 @@ window.__voyage = {
   get shipY() { return shipCenterY(); },
   get shipMinY() { return Math.min(ship.sy, ship.by); },
   get recovery() { return recoveryActive; },
+  get overInputLocked() { return overInputLocked(); },
+  get overInputLock() { return overLockTimer; },
   get blowAway() { return blowActive; },
   get blowProgress() { return blowActive ? clamp(blowT / blowDur, 0, 1) : 0; },
   get shipScreenX() { return X(shipCenterX()); },
