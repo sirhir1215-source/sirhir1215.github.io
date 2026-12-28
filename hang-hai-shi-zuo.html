@@ -1,0 +1,2871 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" href="data:," />
+<title>航海</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    margin: 0;
+    background: #04101c;
+    color: #dcebf2;
+    font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Yu Gothic", "Noto Sans JP", system-ui, sans-serif;
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+    -webkit-tap-highlight-color: transparent;
+  }
+  button { font: inherit; cursor: pointer; }
+  button, select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.5rem; }
+
+  /* ---------- stage ---------- */
+  .stage-wrap { padding: 0; }
+  .stage {
+    position: relative;
+    height: calc(100dvh - max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    min-height: min(520px, 100dvh);
+    overflow: hidden;
+    background: #06121f;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  @media (max-width: 720px) {
+    .stage { min-height: min(480px, 100dvh); }
+  }
+  #game {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    display: block;
+    touch-action: none;
+    cursor: pointer;
+  }
+  .hud { position: absolute; pointer-events: none; z-index: 5; }
+  .hud-tl { top: 14px; left: 16px; }
+  .dist-label { font-size: 11px; letter-spacing: .18em; color: #9fc6d8; }
+  .dist-value {
+    font-size: clamp(34px, 6vw, 54px); font-weight: 800; line-height: 1.05;
+    color: #f2fbff; text-shadow: 0 2px 18px rgba(0,0,0,.55);
+    font-variant-numeric: tabular-nums;
+  }
+  .dist-value small { font-size: .42em; font-weight: 700; color: #bfe0ee; margin-left: 2px; }
+  .hud-sub { font-size: 13px; color: #c4dde9; text-shadow: 0 1px 8px rgba(0,0,0,.6); font-variant-numeric: tabular-nums; }
+  .gap-meter { margin-top: 10px; width: min(230px, 44vw); }
+  .gap-meter .gap-label { font-size: 12px; color: #ffd9a8; text-shadow: 0 1px 8px rgba(0,0,0,.7); font-variant-numeric: tabular-nums; }
+  .gap-bar { margin-top: 4px; height: 7px; border-radius: 99px; background: rgba(255,255,255,.16); overflow: hidden; }
+  .gap-fill { height: 100%; width: 80%; border-radius: 99px; background: linear-gradient(90deg, #ffb35c, #ffe3ae); transition: width .18s linear; }
+  .gap-fill.danger { background: linear-gradient(90deg, #ff5d4d, #ffb35c); }
+
+  .hud-tr { top: 14px; right: 14px; display: flex; gap: 8px; pointer-events: none; }
+  .icon-btn {
+    pointer-events: auto;
+    min-width: 44px; height: 44px; padding: 0 14px;
+    border-radius: 12px; border: 1px solid rgba(190,225,240,.28);
+    background: rgba(6,24,38,.62); color: #e6f4fa;
+    font-size: 14px; font-weight: 700;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  }
+  .icon-btn:hover { background: rgba(14,44,66,.78); }
+  .icon-btn:active { transform: translateY(1px); }
+
+  .stats-chip {
+    position: absolute; left: 14px; bottom: 14px; z-index: 5; pointer-events: none;
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 11.5px; line-height: 1.55; color: #a9d3e4;
+    background: rgba(4,18,30,.58); border: 1px solid rgba(160,205,225,.2);
+    border-radius: 10px; padding: 7px 10px;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    font-variant-numeric: tabular-nums;
+  }
+  .stats-chip b { color: #eaf7fd; font-weight: 700; }
+
+  .hint {
+    position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
+    z-index: 5; pointer-events: none; text-align: center;
+    max-width: min(92vw, 560px);
+    background: rgba(4,18,30,.55); border: 1px solid rgba(190,225,240,.22);
+    color: #eaf6fb; border-radius: 99px; padding: 9px 18px;
+    font-size: clamp(13px, 2.6vw, 15.5px); font-weight: 700;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    text-shadow: 0 1px 6px rgba(0,0,0,.5);
+    transition: opacity .25s;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .hint.warn { color: #ffd9a8; border-color: rgba(255,190,120,.45); }
+  @media (max-width: 720px) {
+    .ready-title { top: 21.5%; }
+    .ready-title h1 { font-size: 54px; }
+    .gap-meter { width: min(118px, 32vw); }
+    .hud-sub { font-size: 12px; }
+    .hint { bottom: 76px; }
+    .stats-chip { bottom: 12px; font-size: 10.5px; }
+  }
+
+  .capsize-warn {
+    position: absolute; top: 25%; left: 50%; transform: translateX(-50%);
+    z-index: 6; pointer-events: none; opacity: 0; transition: opacity .15s;
+    max-width: 92vw; text-align: center; white-space: nowrap;
+    background: rgba(64,14,8,.72); border: 1px solid rgba(255,140,110,.65);
+    color: #ffe2d6; border-radius: 99px; padding: 9px 18px;
+    font-size: clamp(13px, 3vw, 16px); font-weight: 800; letter-spacing: .04em;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  }
+  .capsize-warn.show { opacity: 1; }
+  .milestone {
+    position: absolute; top: 18%; left: 50%; transform: translate(-50%, 0);
+    z-index: 6; pointer-events: none; opacity: 0;
+    font-size: clamp(22px, 5vw, 34px); font-weight: 800; color: #ffe9bd;
+    text-shadow: 0 2px 20px rgba(0,0,0,.6); letter-spacing: .06em;
+  }
+  .milestone.show { animation: mile 1.8s ease-out forwards; }
+  @keyframes mile {
+    0% { opacity: 0; transform: translate(-50%, 10px); }
+    18% { opacity: 1; transform: translate(-50%, 0); }
+    75% { opacity: 1; }
+    100% { opacity: 0; transform: translate(-50%, -12px); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .milestone.show { animation-duration: .01s; }
+  }
+
+  .ready-title {
+    position: absolute; top: 12%; left: 50%; transform: translateX(-50%);
+    z-index: 4; pointer-events: none; text-align: center; width: min(94vw, 640px);
+    transition: opacity .4s;
+  }
+  .ready-title h1 {
+    margin: 0; font-size: clamp(40px, 9vw, 76px); letter-spacing: .34em; text-indent: .34em;
+    font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif;
+    font-weight: 700; color: #f4fbff; text-shadow: 0 3px 30px rgba(0,0,0,.65);
+  }
+  .ready-title p { margin: 8px 0 0; color: #c9e4f0; font-size: clamp(13px, 3vw, 16px); text-shadow: 0 1px 10px rgba(0,0,0,.7); }
+  .ready-title.hidden { opacity: 0; }
+
+  /* public mode: keep the screen to distance / best / speed only
+     (including no capsize warning bubble in the centre) */
+  .stage.public-mode .hud-diff,
+  .stage.public-mode .gap-meter,
+  .stage.public-mode .stats-chip,
+  .stage.public-mode .capsize-warn,
+  .stage.public-mode .hint { display: none !important; }
+  /* public mode: the settings button is hidden (and the panel cannot
+     be opened) unless the owner has unlocked it for this session */
+  .stage.public-mode:not(.settings-unlocked) #btnSettings { display: none !important; }
+
+  /* ---------- game over ---------- */
+  .gameover {
+    position: absolute; inset: 0; z-index: 8;
+    display: none; align-items: center; justify-content: center;
+    background: rgba(3,12,20,.38);
+  }
+  .gameover.show { display: flex; animation: gofade .35s ease-out; }
+  @keyframes gofade { from { opacity: 0; } to { opacity: 1; } }
+  .go-card {
+    width: min(90vw, 400px); text-align: center;
+    background: rgba(7,26,41,.88); border: 1px solid rgba(180,220,238,.3);
+    border-radius: 20px; padding: 28px 26px 24px;
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    box-shadow: 0 24px 60px rgba(0,0,0,.5);
+  }
+  .go-reason { font-size: 15px; color: #ffd9a8; font-weight: 700; letter-spacing: .08em; }
+  .go-dist { font-size: 56px; font-weight: 800; line-height: 1.1; color: #f2fbff; font-variant-numeric: tabular-nums; }
+  .go-dist small { font-size: 22px; color: #bfe0ee; }
+  .go-best { color: #a9cddd; font-size: 14px; margin-bottom: 18px; font-variant-numeric: tabular-nums; }
+  .btn-primary {
+    width: 100%; height: 52px; border: none; border-radius: 14px;
+    background: linear-gradient(180deg, #ffb35c, #f08c2e); color: #2a1602;
+    font-size: 17px; font-weight: 800; letter-spacing: .06em;
+    box-shadow: 0 8px 24px rgba(240,140,46,.35);
+  }
+  .btn-primary:hover { filter: brightness(1.06); }
+  .btn-primary:active { transform: translateY(1px); }
+  .go-note { margin-top: 12px; font-size: 12.5px; color: #8fb4c6; }
+
+  /* ---------- settings panel ---------- */
+  .panel {
+    position: absolute; top: 0; right: 0; bottom: 0; z-index: 9;
+    width: min(340px, 92vw);
+    background: rgba(6,22,36,.94);
+    border-left: 1px solid rgba(180,220,238,.25);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    transform: translateX(105%); transition: transform .3s ease;
+    overflow-y: auto; overscroll-behavior: contain;
+    padding: 18px 18px calc(22px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+  }
+  .panel.open { transform: translateX(0); }
+  .panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+  .panel-head h2 { margin: 0; font-size: 17px; letter-spacing: .1em; }
+  .panel h3 { margin: 20px 0 8px; font-size: 12.5px; letter-spacing: .14em; color: #9fc6d8; font-weight: 700; }
+  .seg { display: flex; background: rgba(255,255,255,.07); border-radius: 12px; padding: 4px; gap: 4px; }
+  .seg button {
+    flex: 1; border: none; border-radius: 9px; background: transparent;
+    color: #b9d6e4; font-weight: 700; font-size: 14px; padding: 6px 2px; line-height: 1.35;
+  }
+  .seg button small { display: block; font-size: 10.5px; font-weight: 500; color: #7fa5ba; font-variant-numeric: tabular-nums; }
+  .seg button.active { background: #17557a; color: #f0faff; }
+  .seg button.active small { color: #a9d3e4; }
+  .switch-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 2px; cursor: pointer; min-height: 48px;
+  }
+  .switch-row .sw-label { font-size: 14.5px; font-weight: 700; }
+  .switch { position: relative; flex: none; width: 52px; height: 32px; }
+  .switch input {
+    appearance: none; -webkit-appearance: none;
+    position: absolute; inset: 0; margin: 0; cursor: pointer;
+    width: 52px; height: 32px; border-radius: 99px; border: none;
+    background: rgba(255,255,255,.18); transition: background .2s;
+  }
+  .switch input::after {
+    content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px;
+    border-radius: 50%; background: #e8f4f9; transition: transform .2s;
+  }
+  .switch input:checked { background: #1d7fb8; }
+  .switch input:checked::after { transform: translateX(20px); }
+  .switch input:focus-visible { outline: 2px solid #7cc4e8; outline-offset: 2px; }
+  .slider-row { padding: 7px 2px 3px; }
+  .slider-row label { display: flex; justify-content: space-between; font-size: 13.5px; font-weight: 600; color: #d7eaf3; }
+  .slider-row label output { font-family: ui-monospace, Menlo, Consolas, monospace; color: #ffd9a8; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .slider-row input[type="range"] { width: 100%; accent-color: #f0a04b; height: 36px; margin: 0; }
+  .btn-ghost {
+    width: 100%; height: 46px; margin-top: 20px; border-radius: 12px;
+    border: 1px solid rgba(190,225,240,.35); background: rgba(255,255,255,.05);
+    color: #e6f4fa; font-weight: 700; font-size: 14.5px;
+  }
+  .btn-ghost:hover { background: rgba(255,255,255,.1); }
+  .slider-row label output, .slider-row label .num { font-family: ui-monospace, Menlo, Consolas, monospace; color: #ffd9a8; font-size: 12.5px; }
+  .slider-row label .num {
+    width: 82px; min-height: 32px; text-align: right; padding: 3px 7px;
+    background: rgba(255,255,255,.07); border: 1px solid rgba(190,225,240,.25);
+    border-radius: 8px; color: #ffd9a8; font-variant-numeric: tabular-nums;
+  }
+  .btn-row { display: flex; gap: 8px; margin-top: 10px; }
+  .btn-row button {
+    flex: 1; min-height: 44px; border-radius: 11px; padding: 6px 4px;
+    border: 1px solid rgba(190,225,240,.35); background: rgba(255,255,255,.05);
+    color: #e6f4fa; font-weight: 700; font-size: 13px;
+  }
+  .btn-row button:hover { background: rgba(255,255,255,.1); }
+  .btn-row button:disabled { opacity: .38; cursor: default; }
+  #settingsJson {
+    width: 100%; min-height: 76px; margin-top: 10px; resize: vertical;
+    background: rgba(0,0,0,.28); border: 1px solid rgba(190,225,240,.25);
+    border-radius: 11px; color: #cfe8f4; padding: 9px 10px;
+    font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11px; line-height: 1.5;
+  }
+  .settings-msg { font-size: 12px; color: #ffd9a8; min-height: 1.4em; margin: 6px 0 0; }
+  .panel-stats {
+    font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.8;
+    color: #a9d3e4; background: rgba(255,255,255,.05); border-radius: 12px; padding: 10px 12px;
+    font-variant-numeric: tabular-nums; white-space: pre-line;
+  }
+  .panel-stats b { color: #eaf7fd; }
+  .diff-param { margin: 14px 0 0; font-size: 14px; font-weight: 700; color: #ffe3ae; }
+  .diff-pair { padding-left: 10px; border-left: 2px solid rgba(255,227,174,.18); margin-left: 2px; }
+  .curve-row { display: flex; align-items: center; gap: 8px; padding: 4px 2px 8px; }
+  .curve-row .curve-label { flex: none; font-size: 12.5px; font-weight: 600; color: #d7eaf3; }
+  .curve-row .seg { flex: 1; }
+  .curve-row .seg button { font-size: 12.5px; padding: 4px 2px; min-height: 2.5rem; }
+
+</style>
+</head>
+<body>
+<main>
+  <section class="stage-wrap">
+    <div class="stage public-mode" id="stage">
+      <canvas id="game" aria-label="航海 ゲーム画面。長押しで船が加速します"></canvas>
+
+      <div class="ready-title" id="readyTitle">
+        <h1>航海</h1>
+        <p id="readySubtitle">ボタンを押し続けて加速</p>
+      </div>
+
+      <div class="hud hud-tl">
+        <div class="dist-label">距離</div>
+        <div class="dist-value"><span id="hudDist">0</span><small>m</small></div>
+        <div class="hud-sub">ベスト <span id="hudBest">0</span> m　速度 <span id="hudSpeed">0.0</span> m/s</div>
+        <div class="hud-sub hud-diff">難易度 <span id="hudDiff">Lv 0　次レベルまで 100 m</span></div>
+        <div class="gap-meter">
+          <div class="gap-label" id="gapLabel">竜巻まで 16 m</div>
+          <div class="gap-bar"><div class="gap-fill" id="gapFill"></div></div>
+        </div>
+      </div>
+
+      <div class="hud hud-tr">
+        <button class="icon-btn" id="btnMute" aria-label="音のオン・オフ">音 ON</button>
+        <button class="icon-btn" id="btnPause" aria-label="一時停止">止める</button>
+        <button class="icon-btn" id="btnSettings" aria-label="設定を開く">設定</button>
+      </div>
+
+      <div class="milestone" id="milestone">100 m</div>
+      <div class="capsize-warn" id="capsizeWarn" role="status"></div>
+      <div class="stats-chip" id="statsChip">FPS <b>--</b>　粒子 <b>--</b><br>1ステップ <b>--</b> ms　MLS <b>OFF</b></div>
+      <div class="hint" id="hint">画面を長押し（またはスペース）で加速</div>
+
+      <div class="gameover" id="gameOver">
+        <div class="go-card">
+          <div class="go-reason" id="goReason">竜巻に呑まれた</div>
+          <div class="go-dist"><span id="goDist">0</span><small> m</small></div>
+          <div class="go-best" id="goBest">ベスト 0 m</div>
+          <button class="btn-primary" id="btnRestart">もう一度航海する</button>
+          <div class="go-note">押し続けると速度が乗って跳ねます。空中で回っても、着水までに姿勢が戻ればセーフ。逆さまのまま着水すると転覆です。</div>
+        </div>
+      </div>
+
+      <aside class="panel" id="panel" aria-label="設定" inert>
+        <div class="panel-head">
+          <h2>設定</h2>
+          <button class="icon-btn" id="btnClosePanel">閉じる</button>
+        </div>
+
+        <h3>粒子数プリセット</h3>
+        <div class="seg" id="presetSeg">
+          <button data-preset="low" class="active">少<small>dx 0.45m</small></button>
+          <button data-preset="std">標準<small>dx 0.34m</small></button>
+          <button data-preset="high">多<small>dx 0.26m</small></button>
+        </div>
+
+        <h3>MLS補正</h3>
+        <label class="switch-row">
+          <span><span class="sw-label">MLS勾配補正</span></span>
+          <span class="switch"><input type="checkbox" id="mlsToggle" aria-label="MLS勾配補正のオン・オフ"></span>
+        </label>
+
+        <h3>描画</h3>
+        <div class="seg" id="displaySeg">
+          <button data-display="surface">水面＋粒子</button>
+          <button data-display="particles">粒子のみ</button>
+          <button data-display="public" class="active">公開用</button>
+        </div>
+
+        <h3>船と水（分離した力）</h3>
+        <div class="slider-row"><label>推進力 m/s²（後方質点・真横）<input class="num" type="number" id="vThrust" step="any" aria-label="推進力 m/s²（後方質点・真横）の数値"></label>
+          <input type="range" id="sThrust" min="0" max="60" step="0.1"></div>
+        <div class="slider-row"><label>はねのけの強さ（船→水）<input class="num" type="number" id="vRepel" step="any" aria-label="はねのけの強さ（船→水）の数値"></label>
+          <input type="range" id="sRepel" min="0" max="8" step="0.01"></div>
+        <div class="slider-row"><label>水から受ける力（水→船・全体）<input class="num" type="number" id="vWaterForce" step="any" aria-label="水から受ける力（水→船・全体）の数値"></label>
+          <input type="range" id="sWaterForce" min="0" max="8" step="0.01"></div>
+        <div class="slider-row"><label>前進抵抗（つっかえにくさ）<input class="num" type="number" id="vDrag" step="any" aria-label="前進抵抗（つっかえにくさ）の数値"></label>
+          <input type="range" id="sDrag" min="0" max="8" step="0.01"></div>
+        <div class="slider-row"><label>水からの跳ね返り（上下）<input class="num" type="number" id="vBounce" step="any" aria-label="水からの跳ね返り（上下）の数値"></label>
+          <input type="range" id="sBounce" min="0" max="10" step="0.01"></div>
+        <div class="slider-row"><label>姿勢擾乱（トルク・回転）<input class="num" type="number" id="vTorque" step="any" aria-label="姿勢擾乱（トルク・回転）の数値"></label>
+          <input type="range" id="sTorque" min="0" max="10" step="0.01"></div>
+        <div class="slider-row"><label>浮力<input class="num" type="number" id="vBuoy" step="any" aria-label="浮力の数値"></label>
+          <input type="range" id="sBuoy" min="0" max="10" step="0.01"></div>
+        <h3>海と竜巻</h3>
+        <div class="slider-row"><label>粘性 μ（対数）<input class="num" type="number" id="vVisc" step="any" aria-label="粘性 μ（対数）の数値"></label>
+          <input type="range" id="sVisc" min="0" max="1000" step="1"></div>
+        <div class="slider-row"><label>平滑化半径 h（×粒子間隔）<input class="num" type="number" id="vH" step="any" aria-label="平滑化半径 h（×粒子間隔）の数値"></label>
+          <input type="range" id="sH" min="1.1" max="3.2" step="0.01"></div>
+        <div class="slider-row"><label>圧力の硬さ k（対数）<input class="num" type="number" id="vStiff" step="any" aria-label="圧力の硬さ k（対数）の数値"></label>
+          <input type="range" id="sStiff" min="0" max="1000" step="1"></div>
+        <div class="slider-row"><label>竜巻との最大距離 m<input class="num" type="number" id="vMaxGap" step="any" aria-label="竜巻との最大距離 mの数値"></label>
+          <input type="range" id="sMaxGap" min="4" max="60" step="0.5"></div>
+        <div class="slider-row"><label>竜巻の初期距離 m（再スタート時）<input class="num" type="number" id="vStartGap" step="any" aria-label="竜巻の初期距離 mの数値"></label>
+          <input type="range" id="sStartGap" min="4" max="24" step="0.5"></div>
+        <div class="slider-row"><label>粒子の描画半径<input class="num" type="number" id="vRender" step="any" aria-label="粒子の描画半径の数値"></label>
+          <input type="range" id="sRender" min="0.3" max="3" step="0.01"></div>
+        <h3>難易度（距離ベース）</h3>
+        <div class="slider-row"><label>最高難易度到達距離 m（100m単位）<input class="num" type="number" id="vDiffMaxDist" step="any" aria-label="最高難易度到達距離 mの数値"></label>
+          <input type="range" id="sDiffMaxDist" min="100" max="3000" step="100"></div>
+        <p class="diff-param">波の荒さ（風のうねり）</p>
+        <div class="diff-pair">
+        <div class="slider-row"><label>初期値<input class="num" type="number" id="vRough" step="any" aria-label="波の荒さの初期値"></label>
+          <input type="range" id="sRough" min="0" max="6" step="0.01"></div>
+        <div class="slider-row"><label>最高レベル値<input class="num" type="number" id="vRoughMax" step="any" aria-label="波の荒さの最高レベル値"></label>
+          <input type="range" id="sRoughMax" min="0" max="6" step="0.01"></div>
+        <div class="curve-row"><span class="curve-label">上昇カーブ</span>
+          <div class="seg curve-seg" data-curve-key="roughnessCurve" role="group" aria-label="波の荒さの上昇カーブ">
+            <button data-curve="log">対数的</button>
+            <button data-curve="linear" class="active">比例的</button>
+            <button data-curve="exp">乗数的</button>
+          </div>
+        </div>
+        </div>
+        <p class="diff-param">竜巻の速さ</p>
+        <div class="diff-pair">
+        <div class="slider-row"><label>初期値<input class="num" type="number" id="vTornado" step="any" aria-label="竜巻の速さの初期値"></label>
+          <input type="range" id="sTornado" min="0" max="4" step="0.01"></div>
+        <div class="slider-row"><label>最高レベル値<input class="num" type="number" id="vTornadoMax" step="any" aria-label="竜巻の速さの最高レベル値"></label>
+          <input type="range" id="sTornadoMax" min="0" max="4" step="0.01"></div>
+        <div class="curve-row"><span class="curve-label">上昇カーブ</span>
+          <div class="seg curve-seg" data-curve-key="tornadoMulCurve" role="group" aria-label="竜巻の速さの上昇カーブ">
+            <button data-curve="log">対数的</button>
+            <button data-curve="linear" class="active">比例的</button>
+            <button data-curve="exp">乗数的</button>
+          </div>
+        </div>
+        </div>
+        <p class="diff-param">竜巻の吸い上げ（倍率、0で吸い上げなし）</p>
+        <div class="diff-pair">
+        <div class="slider-row"><label>初期値<input class="num" type="number" id="vTornadoLift" step="any" aria-label="竜巻の吸い上げの初期値"></label>
+          <input type="range" id="sTornadoLift" min="0" max="8" step="0.01"></div>
+        <div class="slider-row"><label>最高レベル値<input class="num" type="number" id="vTornadoLiftMax" step="any" aria-label="竜巻の吸い上げの最高レベル値"></label>
+          <input type="range" id="sTornadoLiftMax" min="0" max="8" step="0.01"></div>
+        <div class="curve-row"><span class="curve-label">上昇カーブ</span>
+          <div class="seg curve-seg" data-curve-key="tornadoLiftCurve" role="group" aria-label="竜巻の吸い上げの上昇カーブ">
+            <button data-curve="log">対数的</button>
+            <button data-curve="linear" class="active">比例的</button>
+            <button data-curve="exp">乗数的</button>
+          </div>
+        </div>
+        </div>
+        <p class="diff-param">前方波の強さ（0で停止）</p>
+        <div class="diff-pair">
+        <div class="slider-row"><label>初期値<input class="num" type="number" id="vFrontWave" step="any" aria-label="前方波の強さの初期値"></label>
+          <input type="range" id="sFrontWave" min="0" max="12" step="0.01"></div>
+        <div class="slider-row"><label>最高レベル値<input class="num" type="number" id="vFrontWaveMax" step="any" aria-label="前方波の強さの最高レベル値"></label>
+          <input type="range" id="sFrontWaveMax" min="0" max="12" step="0.01"></div>
+        <div class="curve-row"><span class="curve-label">上昇カーブ</span>
+          <div class="seg curve-seg" data-curve-key="frontWaveCurve" role="group" aria-label="前方波の強さの上昇カーブ">
+            <button data-curve="log">対数的</button>
+            <button data-curve="linear" class="active">比例的</button>
+            <button data-curve="exp">乗数的</button>
+          </div>
+        </div>
+        </div>
+        <p class="diff-param">前方波の発生間隔 s（小さいほど頻繁）</p>
+        <div class="diff-pair">
+        <div class="slider-row"><label>初期値<input class="num" type="number" id="vFrontInterval" step="any" aria-label="前方波の発生間隔の初期値"></label>
+          <input type="range" id="sFrontInterval" min="0.5" max="20" step="0.1"></div>
+        <div class="slider-row"><label>最高レベル値<input class="num" type="number" id="vFrontIntervalMax" step="any" aria-label="前方波の発生間隔の最高レベル値"></label>
+          <input type="range" id="sFrontIntervalMax" min="0.5" max="20" step="0.1"></div>
+        <div class="curve-row"><span class="curve-label">上昇カーブ</span>
+          <div class="seg curve-seg" data-curve-key="frontIntervalCurve" role="group" aria-label="前方波の発生間隔の上昇カーブ">
+            <button data-curve="log">対数的</button>
+            <button data-curve="linear" class="active">比例的</button>
+            <button data-curve="exp">乗数的</button>
+          </div>
+        </div>
+        </div>
+        <p class="diff-param">前方波の乱雑さ（ランダム性）</p>
+        <div class="diff-pair">
+        <div class="slider-row"><label>初期値<input class="num" type="number" id="vFrontChaos" step="any" aria-label="前方波の乱雑さの初期値"></label>
+          <input type="range" id="sFrontChaos" min="0" max="3" step="0.01"></div>
+        <div class="slider-row"><label>最高レベル値<input class="num" type="number" id="vFrontChaosMax" step="any" aria-label="前方波の乱雑さの最高レベル値"></label>
+          <input type="range" id="sFrontChaosMax" min="0" max="3" step="0.01"></div>
+        <div class="curve-row"><span class="curve-label">上昇カーブ</span>
+          <div class="seg curve-seg" data-curve-key="frontChaosCurve" role="group" aria-label="前方波の乱雑さの上昇カーブ">
+            <button data-curve="log">対数的</button>
+            <button data-curve="linear" class="active">比例的</button>
+            <button data-curve="exp">乗数的</button>
+          </div>
+        </div>
+        </div>
+        <h3>転覆判定</h3>
+        <div class="slider-row"><label>転覆着水の接触しきい値（粒子数換算）<input class="num" type="number" id="vCapsizeContact" step="any" aria-label="転覆着水の接触しきい値の数値"></label>
+          <input type="range" id="sCapsizeContact" min="0" max="30" step="0.5"></div>
+        <h3>設定の保存・共有</h3>
+        <div class="btn-row">
+          <button id="btnCopySettings">設定をコピー</button>
+          <button id="btnApplySettings">貼り付けを適用</button>
+          <button id="btnResetDefaults">初期値に戻す</button>
+        </div>
+        <textarea id="settingsJson" aria-label="設定JSON" placeholder="設定JSONをここに貼り付けて「貼り付けを適用」。コピーした設定は下にも表示されます。"></textarea>
+        <p class="settings-msg" id="settingsMsg" role="status"></p>
+        <div class="btn-row">
+          <button data-slot-save="A">保存 A</button><button data-slot-load="A" disabled>呼出 A</button>
+          <button data-slot-save="B">保存 B</button><button data-slot-load="B" disabled>呼出 B</button>
+          <button data-slot-save="C">保存 C</button><button data-slot-load="C" disabled>呼出 C</button>
+        </div>
+
+        <h3>計測</h3>
+        <div class="panel-stats" id="panelStats">--</div>
+
+        <button class="btn-ghost" id="btnReset">海を作り直して再スタート</button>
+      </aside>
+    </div>
+  </section>
+
+</main>
+<script>
+'use strict';
+/* ============================================================
+   航海 試作 — WCSPH + MLS gradient correction, 2-point rigid ship
+   ============================================================ */
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const lerp = (a, b, t) => a + (b - a) * t;
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* Baseline adopted verbatim from the user's tuning JSON (the balance
+   they are happy with; "初期値に戻す" returns exactly here):
+   {"preset":"low","mls":false,"display":"public","roughnessCurve":"log",
+    "tornadoMulCurve":"exp","tornadoLiftCurve":"linear","frontWaveCurve":"linear",
+    "frontIntervalCurve":"exp","frontChaosCurve":"linear","thrust":10,"repel":2,
+    "waterForce":4,"drag":4,"bounce":5,"torque":5,"viscosity":500,"hRatio":2,
+    "stiffness":1000,"buoyancy":4,"maxGap":16,"startGap":16,"renderR":1,
+    "diffMaxDist":1000,"roughness":0,"roughnessMax":4,"tornadoMul":1,
+    "tornadoMulMax":2,"tornadoLift":0,"tornadoLiftMax":4,"frontWave":0,
+    "frontWaveMax":8,"frontInterval":6,"frontIntervalMax":4,"frontChaos":0,
+    "frontChaosMax":1,"capsizeContact":10}
+   Difficulty is distance-based: the level rises every 100 m
+   (0-99 m = Lv0, 100 m = Lv1, ...) and caps at diffMaxDist.
+   Each of the six difficulty parameters has an initial value
+   (the old single-value keys, so old JSON still loads as the
+   initial value), a max-level value (*Max keys), and its own
+   rise curve (*Curve keys; in the baseline roughness is 'log',
+   tornado speed and front-wave interval are 'exp', the rest 'linear'). The live value interpolates between
+   initial and max along that element's own curve. Old JSON with a
+   single global diffCurve applies it to all six elements; an
+   element's own *Curve key takes priority over the global one.
+   tornadoLift is the multiplier on the tornado's particle
+   suction/updraft; 1 reproduces the original behaviour. */
+const CURVE_KEYS = ['roughnessCurve', 'tornadoMulCurve', 'tornadoLiftCurve',
+  'frontWaveCurve', 'frontIntervalCurve', 'frontChaosCurve'];
+const DEFAULTS = {
+  preset: 'low', mls: false, display: 'public',
+  thrust: 10, repel: 2, waterForce: 4,
+  drag: 4, bounce: 5, torque: 5,
+  viscosity: 500, hRatio: 2, stiffness: 1000,
+  buoyancy: 4, renderR: 1, maxGap: 16, startGap: 16,
+  diffMaxDist: 1000,
+  roughness: 0, roughnessMax: 4, roughnessCurve: 'log',
+  tornadoMul: 1, tornadoMulMax: 2, tornadoMulCurve: 'exp',
+  tornadoLift: 0, tornadoLiftMax: 4, tornadoLiftCurve: 'linear',
+  frontWave: 0, frontWaveMax: 8, frontWaveCurve: 'linear',
+  frontInterval: 6, frontIntervalMax: 4, frontIntervalCurve: 'exp',
+  frontChaos: 0, frontChaosMax: 1, frontChaosCurve: 'linear',
+  capsizeContact: 10,
+};
+const S = Object.assign({}, DEFAULTS);
+/* diffLevel: integer level from distance. diffT: raw progress
+   0..1 toward the max level; each element curves it separately. */
+let diffLevel = 0, diffT = 0;
+function maxDiffLevel() { return Math.max(1, Math.round(S.diffMaxDist / 100)); }
+function curveProgress(curve, t) {
+  if (curve === 'log') return Math.log1p(9 * t) / Math.log(10);
+  if (curve === 'exp') return (Math.exp(3 * t) - 1) / (Math.exp(3) - 1);
+  return t;
+}
+function updateDifficulty() {
+  diffLevel = clamp(Math.floor(distance / 100), 0, maxDiffLevel());
+  diffT = diffLevel / maxDiffLevel();
+}
+function effParam(initial, max, curveKey) {
+  return lerp(initial, max, curveProgress(S[curveKey], diffT));
+}
+function effRoughness() { return effParam(S.roughness, S.roughnessMax, 'roughnessCurve'); }
+function effTornadoMul() { return effParam(S.tornadoMul, S.tornadoMulMax, 'tornadoMulCurve'); }
+function effTornadoLift() { return effParam(S.tornadoLift, S.tornadoLiftMax, 'tornadoLiftCurve'); }
+function effFrontStrength() { return effParam(S.frontWave, S.frontWaveMax, 'frontWaveCurve'); }
+function effFrontInterval() { return effParam(S.frontInterval, S.frontIntervalMax, 'frontIntervalCurve'); }
+function effFrontChaos() { return effParam(S.frontChaos, S.frontChaosMax, 'frontChaosCurve'); }
+const PRESETS = { low: { dx: 0.45 }, std: { dx: 0.34 }, high: { dx: 0.26 } };
+const DOMAIN_W = 52, DEPTH = 4.9, RHO0 = 1000, GRAV = 9.81;
+const DT = 1 / 180;
+const SHIP_L = 3.2, SHIP_M = 90, HULL_R = 0.34;
+
+/* particle storage (fluid first, then static boundary ghosts) */
+const CAP = 7600;
+const px = new Float32Array(CAP), py = new Float32Array(CAP);
+const vx = new Float32Array(CAP), vy = new Float32Array(CAP);
+const ax = new Float32Array(CAP), ay = new Float32Array(CAP);
+const rho = new Float32Array(CAP), prs = new Float32Array(CAP);
+const nCount = new Int16Array(CAP);
+const isStatic = new Uint8Array(CAP);
+const Lxx = new Float32Array(CAP), Lxy = new Float32Array(CAP);
+const Lyx = new Float32Array(CAP), Lyy = new Float32Array(CAP);
+const M00 = new Float32Array(CAP), M01 = new Float32Array(CAP);
+const rhoPrev = new Float32Array(CAP);
+const M10 = new Float32Array(CAP), M11 = new Float32Array(CAP);
+
+/* spatial hash grid (neighbor index only) */
+const GX0 = -5, GY0 = -3;
+let GW = 0, GH = 0;
+const cellStart = new Int32Array(24000);
+const cellCursor = new Int32Array(24000);
+const cellItems = new Int32Array(CAP);
+const cellOf = new Int32Array(CAP);
+
+let dx = 0.34, h = 0.646, h2 = h * h, pmass = 114;
+let poly6 = 0, spiky = 0, selfW = 0;
+let N = 0, Nfluid = 0, rows = 0;
+
+function calibrate() {
+  h = dx * S.hRatio; h2 = h * h;
+  poly6 = 4 / (Math.PI * Math.pow(h, 8));
+  spiky = -30 / (Math.PI * Math.pow(h, 5));
+  /* mass so that a perfect lattice has density RHO0 */
+  let s = 0;
+  const R = Math.ceil(h / dx);
+  for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) {
+    const r2 = (i * dx) * (i * dx) + (j * dx) * (j * dx);
+    if (r2 < h2) { const t = h2 - r2; s += poly6 * t * t * t; }
+  }
+  pmass = RHO0 / s;
+  selfW = pmass * poly6 * h2 * h2 * h2;
+  GW = Math.ceil(64 / h); GH = Math.ceil(21 / h);
+}
+
+let seed = 1234567;
+function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
+
+/* game state */
+let state = 'ready'; /* ready | run | over */
+let paused = false, pressing = false;
+/* Public mode hides the settings button so shared-link players cannot
+   change parameters. The owner can reveal it for this session only,
+   and only while the screen is stopped (before the start, paused, or
+   after game over): hold S for 2 s, or long-press the top-right
+   corner for 2 s on touch devices. A short press, or any press that
+   starts during play, does nothing, and resuming play mid-hold
+   cancels the hold. The method is deliberately not shown anywhere
+   on screen. */
+let settingsUnlocked = false;
+let simTime = 0, elapsed = 0, distance = 0, best = 0, totalShift = 0;
+let tornadoX = 0;
+let capsizeTimer = 0, overTimer = -1, overReason = '';
+/* Tornado-capture blow-away: a purely presentational scripted flight
+   that starts only after the capture game over is already decided.
+   It never feeds back into capture judgement, score or balance. */
+let blowActive = false, blowT = 0, blowDur = 2, blowDone = false;
+let blowX0 = 0, blowY0 = 0, blowAngle0 = 0, blowTheta0 = 0, blowR0 = 1.6;
+let blowOffX = 0, blowRise = 18, blowFlingX = 12, blowPrevX = 0, blowPrevY = 0;
+let blowFinalX = 0, blowFinalY = 0, blowFinalA = 0;
+let hullContact = 0, hullContactEma = 0, physStep = 0;
+/* latched while the ship is sunk deep and being floated back up */
+let recoveryActive = false;
+const frontWaves = [];
+let frontWaveTimer = 2.4;
+/* Capsized posture: stern point well ahead of the bow point. Game over
+   needs this AND hull-water contact at the same time, so an airborne
+   flip that recovers before splashdown is safe. */
+function isInverted() { return (ship.sx - ship.bx) > SHIP_L * 0.5; }
+function hullInContact() { return hullContactEma >= S.capsizeContact; }
+let milestoneNext = 100;
+const ship = { sx: 0, sy: 0, bx: 0, by: 0, svx: 0, svy: 0, bvx: 0, bvy: 0, angle: 0, omega: 0, fracS: 0, fracB: 0 };
+let impactLevel = 0, impactX = 0, impactY = 0;
+
+function swellAt(x) {
+  return effRoughness() * (0.20 * Math.sin(x * 0.42 + 1.3) + 0.10 * Math.sin(x * 1.05 + 4.0) + 0.05 * Math.sin(x * 2.3));
+}
+function initSim() {
+  dx = PRESETS[S.preset].dx;
+  calibrate();
+  rows = Math.round(DEPTH / dx);
+  const cols = Math.floor(DOMAIN_W / dx);
+  let n = 0;
+  for (let i = 0; i < cols; i++) {
+    const x = (i + 0.5) * dx;
+    const sw = swellAt(x);
+    for (let j = 0; j < rows; j++) {
+      const y = (j + 0.5) * dx;
+      const f = Math.pow(y / DEPTH, 3);
+      px[n] = x + (rnd() - 0.5) * 0.02;
+      py[n] = y + sw * f + (rnd() - 0.5) * 0.02;
+      vx[n] = 0; vy[n] = 0; isStatic[n] = 0; n++;
+    }
+  }
+  Nfluid = n;
+  /* boundary ghosts: 2 layers under the seabed */
+  for (let i = -3; i < cols + 3; i++) for (let j = 1; j <= 2; j++) {
+    px[n] = (i + 0.5) * dx; py[n] = -(j - 0.5) * dx;
+    vx[n] = 0; vy[n] = 0; isStatic[n] = 1; n++;
+  }
+  /* right wall ghosts (the sea continues beyond, recycled columns land here) */
+  for (let j = 0; j < rows + 2; j++) for (let i = 0; i < 2; i++) {
+    px[n] = DOMAIN_W + (i + 0.5) * dx; py[n] = (j + 0.5) * dx;
+    vx[n] = 0; vy[n] = 0; isStatic[n] = 1; n++;
+  }
+  N = n;
+  rho.fill(RHO0);
+  ship.sx = 20 - SHIP_L / 2; ship.bx = 20 + SHIP_L / 2;
+  ship.sy = ship.by = DEPTH + 0.12;
+  ship.svx = ship.svy = ship.bvx = ship.bvy = 0;
+  ship.angle = 0; ship.omega = 0; ship.fracS = ship.fracB = 0.42;
+  tornadoX = 20 - S.startGap; diffLevel = 0; diffT = 0;
+  simTime = 0; elapsed = 0; distance = 0; totalShift = 0;
+  capsizeTimer = 0; overTimer = -1; milestoneNext = 100;
+  blowActive = false; blowT = 0; blowDone = false;
+  hullContact = 0; hullContactEma = 0; recoveryActive = false;
+  frontWaves.length = 0; frontWaveTimer = 2.4;
+  state = 'ready'; pressing = false;
+  camX = shipCenterX() + 3.2;
+  spray.length = 0; wake.length = 0;
+  $('gameOver').classList.remove('show');
+  $('readyTitle').classList.remove('hidden');
+  updateHint();
+}
+function shipCenterX() { return (ship.sx + ship.bx) / 2; }
+function shipCenterY() { return (ship.sy + ship.by) / 2; }
+function shipSpeed() { return (ship.svx + ship.bvx) / 2; }
+
+function buildGrid() {
+  const cells = GW * GH;
+  cellStart.fill(0, 0, cells + 1);
+  for (let i = 0; i < N; i++) {
+    let cx = ((px[i] - GX0) / h) | 0, cy = ((py[i] - GY0) / h) | 0;
+    if (cx < 0) cx = 0; else if (cx >= GW) cx = GW - 1;
+    if (cy < 0) cy = 0; else if (cy >= GH) cy = GH - 1;
+    const c = cy * GW + cx; cellOf[i] = c; cellStart[c + 1]++;
+  }
+  for (let c = 0; c < cells; c++) cellStart[c + 1] += cellStart[c];
+  cellCursor.set(cellStart.subarray(0, cells));
+  for (let i = 0; i < N; i++) cellItems[cellCursor[cellOf[i]]++] = i;
+}
+
+/* scratch for ship fluid sampling */
+const sampleIdx = new Int32Array(160);
+const sampleW = new Float32Array(160);
+function sampleFluid(x, y, out) {
+  let dens = 0, wsum = 0, rawWsum = 0, fvx = 0, fvy = 0, cnt = 0;
+  let cx = ((x - GX0) / h) | 0, cy = ((y - GY0) / h) | 0;
+  if (cx < 0) cx = 0; else if (cx >= GW) cx = GW - 1;
+  if (cy < 0) cy = 0; else if (cy >= GH) cy = GH - 1;
+  for (let gy = Math.max(0, cy - 1); gy <= Math.min(GH - 1, cy + 1); gy++)
+    for (let gx = Math.max(0, cx - 1); gx <= Math.min(GW - 1, cx + 1); gx++) {
+      const c = gy * GW + gx;
+      for (let k = cellStart[c]; k < cellStart[c + 1]; k++) {
+        const j = cellItems[k];
+        const ddx = x - px[j], ddy = y - py[j], r2 = ddx * ddx + ddy * ddy;
+        if (r2 < h2) {
+          const t = h2 - r2, w = poly6 * t * t * t;
+          /* Weight by how "bulk" the particle is: an isolated droplet has
+             only its self-density (~0.35 rho0) and must not count as
+             submersion, or one splash particle would buoy/drag the ship
+             like a slab of sea. Bulk water (rho ~ rho0) counts in full. */
+          const bulk = clamp((rho[j] / RHO0 - 0.30) / 0.32, 0, 1);
+          const bw = w * bulk;
+          dens += pmass * bw; wsum += bw; rawWsum += w; fvx += bw * vx[j]; fvy += bw * vy[j];
+          if (!isStatic[j] && cnt < 160) { sampleIdx[cnt] = j; sampleW[cnt] = w; cnt++; }
+        }
+      }
+    }
+  out.dens = dens; out.wsum = wsum; out.rawWsum = rawWsum; out.cnt = cnt;
+  out.fvx = wsum > 0 ? fvx / wsum : 0;
+  out.fvy = wsum > 0 ? fvy / wsum : 0;
+  return out;
+}
+const sampleOut = { dens: 0, wsum: 0, rawWsum: 0, cnt: 0, fvx: 0, fvy: 0 };
+
+/* A wave packet born ahead of the ship (right side), travelling toward
+   it. It is not a drawn waveform: while it travels, surface particles
+   inside its envelope are driven toward a leftward orbital velocity
+   field, and the SPH sea carries the resulting crest from there.
+   Chaos randomises amplitude / wavelength / speed / spawn offset /
+   interval jitter / double crests, plus per-particle noise forcing. */
+function spawnFrontWave() {
+  const strength = effFrontStrength();
+  if (strength <= 0) return null;
+  const chaos = effFrontChaos();
+  const cv = Math.min(1, chaos);
+  const amp = strength * Math.max(0.15, 1 + (rnd() * 2 - 1) * 0.55 * cv);
+  const wavelength = 7 * (1 + (rnd() * 2 - 1) * 0.38 * cv);
+  const w = {
+    x: Math.min(DOMAIN_W - 2.5, shipCenterX() + 21 + (rnd() * 2 - 1) * 3.5 * cv),
+    amp,
+    wavelength,
+    speed: 3.6 * (1 + (rnd() * 2 - 1) * 0.35 * cv),
+    width: Math.max(1.6, wavelength * 0.34),
+    age: 0,
+    phase: (rnd() * 2 - 1) * Math.min(1.5, chaos) * 1.2,
+    vert: 0.55 + (rnd() * 2 - 1) * 0.3 * cv,
+  };
+  frontWaves.push(w);
+  if (chaos > 0.25 && rnd() < Math.min(0.75, chaos * 0.32)) {
+    frontWaves.push(Object.assign({}, w, {
+      x: Math.min(DOMAIN_W - 2, w.x + wavelength * (0.8 + rnd() * 0.5)),
+      amp: amp * (0.45 + rnd() * 0.4),
+      phase: (rnd() * 2 - 1) * Math.min(1.5, chaos) * 1.2,
+      age: -0.35,
+    }));
+  }
+  if (frontWaves.length > 14) frontWaves.splice(0, frontWaves.length - 14);
+  return w;
+}
+
+function stepPhysics(dt) {
+  physStep++;
+  buildGrid();
+  /* ---- density (pairwise); MLS moment matrices ride the same neighbour
+     loop, using last step's density for particle volumes ---- */
+  const mlsOn = S.mls;
+  if (mlsOn) {
+    rhoPrev.set(rho.subarray(0, N));
+    M00.fill(0, 0, N); M01.fill(0, 0, N); M10.fill(0, 0, N); M11.fill(0, 0, N);
+  }
+  for (let i = 0; i < N; i++) { rho[i] = selfW; nCount[i] = 0; }
+  for (let i = 0; i < N; i++) {
+    const xi = px[i], yi = py[i];
+    const cellI = cellOf[i], cy = (cellI / GW) | 0, cx = cellI - cy * GW;
+    let ri = rho[i], ci = 0;
+    for (let gy = Math.max(0, cy - 1); gy <= Math.min(GH - 1, cy + 1); gy++)
+      for (let gx = Math.max(0, cx - 1); gx <= Math.min(GW - 1, cx + 1); gx++) {
+        const c = gy * GW + gx;
+        for (let k = cellStart[c]; k < cellStart[c + 1]; k++) {
+          const j = cellItems[k]; if (j <= i) continue;
+          const ddx = xi - px[j], ddy = yi - py[j], r2 = ddx * ddx + ddy * ddy;
+          if (r2 < h2) {
+            const t = h2 - r2, w = pmass * poly6 * t * t * t;
+            ri += w; rho[j] += w; ci++; nCount[j]++;
+            if (mlsOn && r2 > 1e-9) {
+              const r = Math.sqrt(r2), dWdr = spiky * (h - r) * (h - r);
+              const gx2 = dWdr * (ddx / r), gy2 = dWdr * (ddy / r);
+              const Vi = pmass / Math.max(rhoPrev[j], 1), Vj = pmass / Math.max(rhoPrev[i], 1);
+              M00[i] += Vi * -ddx * gx2; M01[i] += Vi * -ddx * gy2;
+              M10[i] += Vi * -ddy * gx2; M11[i] += Vi * -ddy * gy2;
+              M00[j] += Vj * -ddx * gx2; M01[j] += Vj * -ddx * gy2;
+              M10[j] += Vj * -ddy * gx2; M11[j] += Vj * -ddy * gy2;
+            }
+          }
+        }
+      }
+    rho[i] = ri; nCount[i] += ci;
+  }
+  for (let i = 0; i < N; i++) prs[i] = Math.max(0, S.stiffness * (rho[i] - RHO0));
+
+  /* ---- MLS correction matrices L_i = M_i^-1 (identity fallback) ---- */
+  if (mlsOn) {
+    for (let i = 0; i < N; i++) {
+      const det = M00[i] * M11[i] - M01[i] * M10[i];
+      if (Math.abs(det) < 0.05 || nCount[i] < 4) { Lxx[i] = 1; Lxy[i] = 0; Lyx[i] = 0; Lyy[i] = 1; continue; }
+      const b = 0.85;
+      Lxx[i] = 1 + b * (clamp(M11[i] / det, -2.5, 2.5) - 1);
+      Lxy[i] = b * clamp(-M01[i] / det, -2.5, 2.5);
+      Lyx[i] = b * clamp(-M10[i] / det, -2.5, 2.5);
+      Lyy[i] = 1 + b * (clamp(M00[i] / det, -2.5, 2.5) - 1);
+    }
+  }
+
+  /* ---- pressure + viscosity forces (pairwise, antisymmetric) ---- */
+  for (let i = 0; i < N; i++) { ax[i] = 0; ay[i] = -GRAV; }
+  const mu2 = 2 * S.viscosity;
+  for (let i = 0; i < N; i++) {
+    const xi = px[i], yi = py[i], pi = prs[i], ri = rho[i], vxi = vx[i], vyi = vy[i];
+    const cellI = cellOf[i], cy = (cellI / GW) | 0, cx = cellI - cy * GW;
+    let axi = 0, ayi = 0;
+    for (let gy = Math.max(0, cy - 1); gy <= Math.min(GH - 1, cy + 1); gy++)
+      for (let gx = Math.max(0, cx - 1); gx <= Math.min(GW - 1, cx + 1); gx++) {
+        const c = gy * GW + gx;
+        for (let k = cellStart[c]; k < cellStart[c + 1]; k++) {
+          const j = cellItems[k]; if (j <= i) continue;
+          const ddx = xi - px[j], ddy = yi - py[j], r2 = ddx * ddx + ddy * ddy;
+          if (r2 >= h2 || r2 < 1e-9) continue;
+          const r = Math.sqrt(r2), dWdr = spiky * (h - r) * (h - r);
+          let gx2 = dWdr * ddx / r, gy2 = dWdr * ddy / r;
+          if (mlsOn) {
+            const a = 0.5 * (Lxx[i] + Lxx[j]), b = 0.5 * (Lxy[i] + Lxy[j]);
+            const cc = 0.5 * (Lyx[i] + Lyx[j]), d = 0.5 * (Lyy[i] + Lyy[j]);
+            const ngx = a * gx2 + b * gy2, ngy = cc * gx2 + d * gy2;
+            gx2 = ngx; gy2 = ngy;
+          }
+          const pterm = pmass * (pi / (ri * ri) + prs[j] / (rho[j] * rho[j]));
+          let fx = -pterm * gx2, fy = -pterm * gy2;
+          const muTerm = pmass * mu2 / (ri * rho[j]) * (ddx * gx2 + ddy * gy2) / (r2 + 0.01 * h2);
+          fx += muTerm * (vxi - vx[j]); fy += muTerm * (vyi - vy[j]);
+          axi += fx; ayi += fy; ax[j] -= fx; ay[j] -= fy;
+        }
+      }
+    ax[i] += axi; ay[i] += ayi;
+  }
+
+  /* ---- external forcing: tornado suction/updraft, gust wind, soft walls ---- */
+  const gustAmp = 0.62 * effRoughness();
+  /* advance front wave packets toward the ship */
+  for (let wi = frontWaves.length - 1; wi >= 0; wi--) {
+    const w = frontWaves[wi];
+    w.age += dt;
+    w.x -= w.speed * dt;
+    if (w.x < shipCenterX() - 11 || w.x < 0.5 || w.age > 16) frontWaves.splice(wi, 1);
+  }
+  const shipCx = shipCenterX();
+  const chaosEff = effFrontChaos();
+  const frontStrengthEff = effFrontStrength();
+  const liftEff = effTornadoLift();
+  /* The suction/updraft centre sits a little to the RIGHT of tornadoX.
+     Centred exactly on tornadoX, the lifted plume trailed to the left
+     of the drawn funnel (the tornado keeps moving right while particles
+     take time to rise), so it looked detached from the funnel's base.
+     Shifting only the force centre right by this much puts the plume
+     back under the funnel. Strength and falloff shape are unchanged,
+     and tornadoX itself (gap, capture, drawing) is not moved. */
+  const liftX = tornadoX + 1.2;
+  for (let i = 0; i < Nfluid; i++) {
+    const dxT = px[i] - liftX;
+    if (dxT > -7 && dxT < 7 && py[i] < 9.5) {
+      /* The effective lift (initial -> max-level interpolation) scales
+         the whole suction/updraft; 0 = no lift. At lift 1 this is
+         exactly the previous base strength (0.8 factor included). */
+      const fall = Math.exp(-(dxT * dxT) / 7.5) * 0.8 * liftEff;
+      ax[i] += -dxT * 0.85 * fall;
+      ay[i] += 8.6 * fall * Math.max(0, 1 - py[i] / 10.5);
+    }
+    if (rho[i] < 800 && py[i] > DEPTH - 1.6 && gustAmp > 0) {
+      ax[i] += gustAmp * (Math.sin(0.9 * simTime + px[i] * 0.35) + 0.6 * Math.sin(1.7 * simTime - px[i] * 0.13));
+    }
+    if (frontWaves.length && py[i] > DEPTH - 2.4) {
+      const depthF = Math.exp(-Math.max(0, DEPTH - py[i]) / 1.15);
+      for (let wi = 0; wi < frontWaves.length; wi++) {
+        const w = frontWaves[wi];
+        const ddxw = px[i] - w.x;
+        if (ddxw < -w.width * 2.6 || ddxw > w.width * 2.6) continue;
+        const env = Math.exp(-(ddxw * ddxw) / (w.width * w.width));
+        const fade = clamp(w.age / 0.8, 0, 1) * clamp((w.x - (shipCx - 9)) / 7, 0, 1);
+        if (fade <= 0) continue;
+        const rate = 2.8 * env * depthF * fade;
+        const targetVx = -2.1 * w.amp;
+        const targetVy = 2.1 * w.amp * w.vert * Math.sin(6.283 * ddxw / w.wavelength + w.phase);
+        ax[i] += (targetVx - vx[i]) * rate;
+        ay[i] += (targetVy - vy[i]) * rate;
+        if (chaosEff > 0) {
+          const n1 = Math.sin((i + 1) * 12.9898 + physStep * 0.913) * 43758.5453;
+          const n2 = Math.sin((i + 7919) * 78.233 + physStep * 1.317) * 12543.123;
+          const noise = 7 * chaosEff * frontStrengthEff * env * depthF * fade;
+          ax[i] += ((n1 - Math.floor(n1)) - 0.5) * noise;
+          ay[i] += ((n2 - Math.floor(n2)) - 0.5) * noise;
+        }
+      }
+    }
+    if (px[i] < 0.3) ax[i] += (0.3 - px[i]) * 26;
+    if (px[i] > DOMAIN_W - 0.3) ax[i] -= (px[i] - (DOMAIN_W - 0.3)) * 26;
+  }
+
+  /* ---- ship forces (2 point masses) + reaction on fluid ---- */
+  const ang = Math.atan2(ship.by - ship.sy, ship.bx - ship.sx);
+  ship.angle = ang;
+  const thrusting = pressing && state === 'run';
+  /* Recovery latch: once the hull centre sinks well below the reference
+     surface, recovery stays on until the ship is back near the surface,
+     so it cannot hover sunk in a particle-free void below the seabed.
+     Normal sailing never gets the centre this deep, so the baseline
+     feel is untouched. After game over the wreck is left to sink. */
+  if (state === 'over') recoveryActive = false;
+  else if (shipCenterY() < DEPTH - 2.1) recoveryActive = true;
+  else if (shipCenterY() > DEPTH - 0.35) recoveryActive = false;
+  let sFx = 0, sFy = 0, bFx = 0, bFy = 0;
+  for (let p = 0; p < 2; p++) {
+    const isStern = p === 0;
+    const x = isStern ? ship.sx : ship.bx, y = isStern ? ship.sy : ship.by;
+    const pvx = isStern ? ship.svx : ship.bvx, pvy = isStern ? ship.svy : ship.bvy;
+    sampleFluid(x, y - 0.26, sampleOut);
+    /* low-pass the submersion fraction: raw density sampling spikes as
+       particles slosh past the points, and feeding those spikes into
+       buoyancy turns the ship into a pogo stick */
+    const rawFrac = clamp(sampleOut.dens / RHO0, 0, 1.15);
+    const prevFrac = isStern ? ship.fracS : ship.fracB;
+    const frac = prevFrac + (rawFrac - prevFrac) * (1 - Math.exp(-dt / 0.07));
+    if (isStern) ship.fracS = frac; else ship.fracB = frac;
+    const vrx = pvx - sampleOut.fvx;
+    /* clamp sampled vertical flow: the hull itself shoves water down,
+       and feeding that back into heave damping sucks the ship under */
+    const vry = pvy - clamp(sampleOut.fvy, -0.6, 0.6);
+    /* Asymmetric coupling (old-game feel over momentum conservation):
+       the ship shoves water aside hard (see hull repulsion below), but
+       water pushes back only weakly -- S.waterForce scales drag and
+       collision reaction, so spray cannot snag the ship. Buoyancy is
+       NOT scaled, or the ship would sink. */
+    const wf = S.waterForce;
+    /* forward resistance is its own knob (S.drag), kept modest by
+       default so spray/bulk water cannot snag the ship even when the
+       vertical bounce return (S.bounce) is strong */
+    const dragFx = -(0.35 * S.drag) * frac * (0.65 * vrx + 0.15 * Math.abs(vrx) * vrx);
+    /* Heave damping from the bulk sea (frac is droplet-filtered, so
+       spray cannot do this): stronger going down than launching up.
+       Not scaled by waterForce -- without it buoyancy is a pogo stick. */
+    const dragFy = -frac * (vry > 0 ? 3.2 : 4.4) * vry;
+    /* Saturating buoyancy curve: sampled density swings wildly as
+       water sloshes past the points, and a linear curve turns that
+       into a pogo stick. This rises fast to ~1g at riding depth and
+       then flattens, so a slam cannot launch the ship by itself. */
+    const buoyFy = GRAV * (S.buoyancy * 0.6) * frac / (frac + 0.22);
+    /* planing lift: at speed the hull rides up on the water, bow first.
+       Holding the button therefore ends in a bow-up launch / backflip,
+       not a bow-down dive. */
+    /* bow lift bias grows past ~12 m/s: planing turns into a launch */
+    const bowBias = 1.2 + clamp((vrx - 12) / 9, 0, 0.95);
+    const planing = Math.min(4.6, 0.03 * frac * Math.max(0, vrx) * Math.max(0, vrx)) * (isStern ? 0.85 : bowBias);
+    /* faint air drag so airborne speed stays bounded */
+    const airFx = -0.007 * Math.abs(pvx) * pvx;
+    /* wave heave coupling: bulk water moving up/down under each point
+       throws that end of the hull around (differential = torque) */
+    const heaveKick = S.bounce * frac * 0.85 * clamp(Math.abs(pvx) / 7, 0.2, 1) * clamp(sampleOut.fvy, -1.2, 2.0);
+    let fx = dragFx + airFx, fy = -GRAV + buoyFy + dragFy + planing + heaveKick;
+    /* Depth-based recovery failsafe, independent of particle contact:
+       a ship slammed through the particle layer (or below the seabed)
+       samples zero density, so ordinary buoyancy vanishes and it would
+       fall forever without ever capsizing. Deeper means a stronger
+       upward acceleration and stronger damping of downward velocity,
+       with the rise speed capped so surfacing is a float-up, not a
+       catapult. Only active deep down (or while the recovery latch is
+       on), never in normal sailing. An inverted ship floated back up
+       this way still capsizes on water contact, as usual. */
+    {
+      const sinkDepth = (DEPTH - 2.1) - y;
+      if (sinkDepth > 0 || recoveryActive) {
+        const depth = Math.max(sinkDepth, recoveryActive ? (DEPTH - 0.3) - y : 0);
+        if (depth > 0) {
+          const targetVy = Math.min(3.6, 0.7 + depth);
+          const rise = Math.min(34, (recoveryActive ? 12 : 0) + 11 * depth + 4 * depth * depth);
+          const dampRate = 3.2 + 3 * Math.min(depth, 4);
+          /* brake much harder than we push once rising faster than the
+             target, so the deep spring terms cannot catapult the ship */
+          const dv = targetVy - pvy;
+          fy += rise + clamp(dv * dampRate * (dv < 0 ? 2.4 : 1), -110, 90);
+        }
+      }
+      /* soft floor far below the seabed (spring-damper): the ship can
+         never fall out of the simulation, however hard a wave slams
+         it down, and the damper keeps the rebound gentle */
+      if (y < -0.9) fy += (-0.9 - y) * 22 - pvy * 4;
+    }
+    /* tornado wind on the ship when close */
+    const gap = shipCenterX() - tornadoX;
+    if (gap < 7 && state !== 'ready') {
+      const pull = clamp((7 - gap) / 7, 0, 1);
+      fx += -pull * pull * 3.2;
+      fy += pull * pull * 2.0 * (isStern ? 1.3 : 0.7);
+    }
+    if (isStern && thrusting) {
+      /* Thrust is purely horizontal in world space (+x), applied to the
+         stern point only -- no bow-down component, no hull-direction
+         component. It works even airborne, so a launched ship keeps
+         accelerating and its pitch keeps winding up. */
+      fx += S.thrust;
+    }
+    /* Reaction on the fluid stays strong even though the return force
+       is weak: drag/buoyancy reaction plus, while thrusting, a hard
+       prop wash thrown backward off the stern. */
+    if (sampleOut.cnt > 0 && sampleOut.rawWsum > 0) {
+      let rFx = -SHIP_M * dragFx / Math.max(wf, 0.12);
+      let rFy = -SHIP_M * (0.5 * dragFy + 0.06 * buoyFy);
+      if (isStern && thrusting) rFx -= SHIP_M * S.thrust * 0.55;
+      const inv = 1 / (sampleOut.rawWsum * pmass);
+      const cap = 10 + 9 * S.repel;
+      for (let k = 0; k < sampleOut.cnt; k++) {
+        const j = sampleIdx[k], w = sampleW[k] * inv;
+        ax[j] += clamp(rFx * w, -cap, cap);
+        ay[j] += clamp(rFy * w, -cap, cap);
+      }
+    }
+    if (isStern) { sFx = fx; sFy = fy; } else { bFx = fx; bFy = fy; }
+  }
+
+  /* ---- integrate fluid ---- */
+  for (let i = 0; i < Nfluid; i++) {
+    vx[i] += clamp(ax[i], -420, 420) * dt; vy[i] += clamp(ay[i], -420, 420) * dt;
+    const sp2 = vx[i] * vx[i] + vy[i] * vy[i];
+    if (sp2 > 324) { const s = 18 / Math.sqrt(sp2); vx[i] *= s; vy[i] *= s; }
+    px[i] += vx[i] * dt; py[i] += vy[i] * dt;
+    if (py[i] < dx * 0.5) { py[i] = dx * 0.5; if (vy[i] < 0) vy[i] *= -0.1; vx[i] *= 0.99; }
+    /* particles flung out of the domain (over the top, past either
+       end, or under the seabed) are re-laid ahead near the surface,
+       so the sea can never drain away particle by particle */
+    if (py[i] > 17 || py[i] < -1 || px[i] < -3 || px[i] > DOMAIN_W + 3 || !isFinite(px[i] + py[i])) {
+      px[i] = DOMAIN_W - 2 - rnd() * 6; py[i] = DEPTH - rnd() * 2; vx[i] = 0; vy[i] = 0;
+    }
+  }
+
+  /* Hull-form righting moment: two end points alone understate the
+     stability of a hull in the water, so add a metacentric restoring
+     couple while afloat. It fades as the ship planes / leaves the
+     water, which is what lets a held button end in a flip. */
+  {
+    /* righting fades at high speed, where the hull is barely in the
+       water: sustained full thrust eventually winds into a flip,
+       while intermittent thrust at cruise speed stays stable */
+    const spd = Math.max(0, shipSpeed());
+    /* asymmetric: bow-down (submarining) is always resisted by bow
+       reserve buoyancy; only bow-up righting fades at speed */
+    const fade = ang > 0 ? clamp(1.65 - spd / 13, 0.12, 1) : 1.25;
+    const wet = clamp((ship.fracS + ship.fracB) * 1.1, 0, 1) * fade;
+    const right = (4.4 / (0.65 + 0.35 * S.torque)) * wet * Math.sin(ang);
+    sFy += right; bFy -= right;
+  }
+
+  /* ---- integrate ship points + rigid distance constraint ---- */
+  if (!isFinite(ship.sx + ship.sy + ship.bx + ship.by)) { ship.sx = 18.4; ship.bx = 21.6; ship.sy = ship.by = DEPTH + 0.12; ship.svx = ship.svy = ship.bvx = ship.bvy = 0; }
+  ship.svx += clamp(sFx, -160, 160) * dt; ship.svy += clamp(sFy, -160, 160) * dt;
+  ship.bvx += clamp(bFx, -160, 160) * dt; ship.bvy += clamp(bFy, -160, 160) * dt;
+  ship.sx += ship.svx * dt; ship.sy += ship.svy * dt;
+  ship.bx += ship.bvx * dt; ship.by += ship.bvy * dt;
+  for (let it = 0; it < 3; it++) {
+    const ddx = ship.bx - ship.sx, ddy = ship.by - ship.sy;
+    const d = Math.hypot(ddx, ddy) || 1e-6, diff = (d - SHIP_L) / d;
+    ship.sx += ddx * 0.5 * diff; ship.sy += ddy * 0.5 * diff;
+    ship.bx -= ddx * 0.5 * diff; ship.by -= ddy * 0.5 * diff;
+  }
+  {
+    let ddx = ship.bx - ship.sx, ddy = ship.by - ship.sy;
+    const d = Math.hypot(ddx, ddy); ddx /= d; ddy /= d;
+    const rvx = ship.bvx - ship.svx, rvy = ship.bvy - ship.svy;
+    const par = rvx * ddx + rvy * ddy;
+    /* pitch damping mostly comes from the water: settled while afloat,
+       nearly free once airborne so a launch can wind into a flip */
+    const wet = clamp((ship.fracS + ship.fracB) * 0.9, 0, 1) * clamp(1.7 - Math.max(0, shipSpeed()) / 18, 0.35, 1);
+    const damp = Math.exp(-(0.1 + (2.2 / (0.7 + 0.5 * S.torque)) * wet) * dt);
+    const perpx = (rvx - par * ddx) * damp, perpy = (rvy - par * ddy) * damp;
+    const cvx = (ship.svx + ship.bvx) / 2, cvy = (ship.svy + ship.bvy) / 2;
+    ship.svx = cvx - perpx / 2; ship.svy = cvy - perpy / 2;
+    ship.bvx = cvx + perpx / 2; ship.bvy = cvy + perpy / 2;
+    ship.omega = (perpx * -ddy + perpy * ddx) / SHIP_L;
+  }
+  /* hard floor backstop below the soft floor: shift the whole rigid
+     hull up rather than letting either point leave the simulation */
+  {
+    const minY = Math.min(ship.sy, ship.by);
+    if (minY < -3.6) {
+      const lift = -3.6 - minY;
+      ship.sy += lift; ship.by += lift;
+      if (ship.svy < 0) ship.svy = 0;
+      if (ship.bvy < 0) ship.bvy = 0;
+    }
+  }
+
+  /* ---- hull capsule vs particles: strong repulsion, weak return ----
+     The two point masses are a hard boundary that flings water aside
+     (S.repel), but the impulse handed back to the ship is scaled by
+     S.waterForce and capped per particle and per step, so one droplet
+     (whose SPH mass rivals the ship's) can never snag it. Particles on
+     the deck side get no friction at all: they are shed backward off
+     the deck instead of riding it and pinning the ship down. */
+  {
+    const sx = ship.sx, sy = ship.sy;
+    const ex = ship.bx - sx, ey = ship.by - sy, len2 = ex * ex + ey * ey;
+    const midx = (sx + ship.bx) / 2, midy = (sy + ship.by) / 2;
+    const dirx = ex / SHIP_L, diry = ey / SHIP_L;   /* stern -> bow */
+    const upx = -diry, upy = dirx;                  /* deck side */
+    const repel = S.repel, wf = S.waterForce;
+    const shedR = HULL_R + 0.24 * repel;            /* deck-clearing zone */
+    const spd = Math.max(0, shipSpeed());
+    let dSvx = 0, dSvy = 0, dBvx = 0, dBvy = 0;     /* capped return impulse */
+    let contactRaw = 0;   /* bulk-weighted water particles touching the hull */
+    for (let i = 0; i < Nfluid; i++) {
+      const rx = px[i] - midx, ry = py[i] - midy;
+      if (rx < -3.4 || rx > 3.4 || ry < -3.4 || ry > 3.4) continue;
+      let u = ((px[i] - sx) * ex + (py[i] - sy) * ey) / len2;
+      u = clamp(u, 0, 1);
+      const cxp = sx + ex * u, cyp = sy + ey * u;
+      const ddx = px[i] - cxp, ddy = py[i] - cyp;
+      const d2 = ddx * ddx + ddy * ddy;
+      if (d2 < 1e-9) continue;
+      const d = Math.sqrt(d2);
+      /* contact for the capsize rule: bulk water only, so one droplet
+         (self-density only, bulk weight ~0.16) cannot kill the ship */
+      /* radius grows a little with repel: strong hull repulsion pushes
+         particles out of a tight radius and would hide real contact */
+      if (d < Math.min(0.95, HULL_R + 0.3 + 0.1 * repel)) contactRaw += clamp((rho[i] / RHO0 - 0.30) / 0.32, 0, 1);
+      if (d >= shedR) continue;
+      const nx = ddx / d, ny = ddy / d;
+      const topside = nx * upx + ny * upy > 0.35;
+      if (!topside && d >= HULL_R) continue;
+      /* Bulk sea (high density) washing over the deck is mostly left
+         alone -- shedding it wholesale would excavate a trench and
+         sink the ship. Only spray-like, low-density particles are
+         flung off at full strength. */
+      const sprayiness = clamp((0.88 - rho[i] / RHO0) / 0.38, 0.12, 1);
+      const hvx = ship.svx + (ship.bvx - ship.svx) * u;
+      const hvy = ship.svy + (ship.bvy - ship.svy) * u;
+      const vn = (vx[i] - hvx) * nx + (vy[i] - hvy) * ny;
+      if (d < HULL_R) { px[i] = cxp + nx * HULL_R; py[i] = cyp + ny * HULL_R; }
+      if (topside) {
+        /* Shed deck water: pop it off the deck and stream it toward the
+           stern relative to the ship, faster the faster the ship goes.
+           No friction, no return force -- it cannot pin the ship. */
+        const vtHull = hvx * dirx + hvy * diry;
+        const vt = vx[i] * dirx + vy[i] * diry;
+        const shed = (1.1 + 0.34 * spd) * (0.55 + 0.45 * repel) * sprayiness;
+        if (vt > vtHull - shed) {
+          const dv = (vtHull - shed) - vt;
+          vx[i] += dv * dirx; vy[i] += dv * diry;
+        }
+        const pop = (0.9 + Math.max(0, HULL_R - d) * 5) * repel * sprayiness;
+        if (vn < pop) { vx[i] += (pop - vn) * nx; vy[i] += (pop - vn) * ny; }
+        continue;
+      }
+      if (vn < 0) {
+        /* fling the particle away hard on a slam, gently on a touch
+           (a hard bounce at rest excavates the water under the hull) */
+        const restitution = (0.12 + 0.42 * repel) * clamp(-vn / 3, 0.2, 1);
+        const vnOut = Math.min(-vn * restitution, 2 + 2.6 * repel);
+        vx[i] += (vnOut - vn) * nx; vy[i] += (vnOut - vn) * ny;
+        /* ...but hand the ship only a capped whisper of it. Quadratic
+           in impact speed: gentle contact at rest returns ~nothing
+           (a linear term saturates the cap every step and pumps the
+           hull), while a real wave slam still registers. */
+        /* Anisotropic return: horizontal (snagging) impulse stays a
+           whisper scaled by S.drag, vertical impulse is amplified by
+           S.bounce so wave slams hop the hull and upset its balance. */
+        const wfScale = Math.sqrt(Math.max(wf, 0) / 0.35);
+        const J = 0.0016 * vn * Math.abs(vn);
+        const Jx = clamp(J * nx * wfScale * 0.18 * S.drag, -0.006 * S.drag * wfScale, 0.006 * S.drag * wfScale);
+        const Jy = clamp(J * ny * wfScale * 1.8 * S.bounce, -0.02 * S.bounce * wfScale, 0.02 * S.bounce * wfScale);
+        dSvx += Jx * (1 - u); dSvy += Jy * (1 - u);
+        dBvx += Jx * u; dBvy += Jy * u;
+        const imp = Math.abs(vn) * pmass * 0.35;
+        if (imp > impactLevel) { impactLevel = imp; impactX = px[i]; impactY = py[i]; }
+      }
+      /* barely any tangential friction (was 0.08/step: glue) */
+      const tx = -ny, ty = nx;
+      const vt = (vx[i] - hvx) * tx + (vy[i] - hvy) * ty;
+      vx[i] -= vt * tx * 0.012; vy[i] -= vt * ty * 0.012;
+    }
+    /* amplify the stern/bow difference (torque) without amplifying
+       the mean push, then cap x (snag) far tighter than y (bounce) */
+    {
+      const mx = (dSvx + dBvx) / 2, my = (dSvy + dBvy) / 2;
+      const tx2 = (dBvx - dSvx) / 2 * S.torque, ty2 = (dBvy - dSvy) / 2 * S.torque;
+      dSvx = mx - tx2; dBvx = mx + tx2; dSvy = my - ty2; dBvy = my + ty2;
+    }
+    const wfScale2 = Math.sqrt(Math.max(wf, 0) / 0.35);
+    const capX = 0.006 * S.drag * wfScale2, capY = 0.009 * S.bounce * wfScale2;
+    dSvx = clamp(dSvx, -capX, capX); dBvx = clamp(dBvx, -capX, capX);
+    dSvy = clamp(dSvy, -capY, capY); dBvy = clamp(dBvy, -capY, capY);
+    ship.svx += dSvx; ship.svy += dSvy;
+    ship.bvx += dBvx; ship.bvy += dBvy;
+    hullContact = contactRaw;
+    hullContactEma += (contactRaw - hullContactEma) * (1 - Math.exp(-dt / 0.05));
+  }
+
+  /* ---- tornado motion, score, recycling, game over ---- */
+  simTime += dt;
+  if (state === 'run') {
+    elapsed += dt;
+    distance = Math.max(distance, totalShift + shipCenterX() - 20);
+    if (distance > best) best = distance;
+    /* difficulty level from distance: +1 level per 100 m, capped at
+       the max-level distance; parameters step at each level */
+    updateDifficulty();
+    if (distance >= milestoneNext) {
+      showMilestone(milestoneNext);
+      milestoneNext += 100;
+    }
+    const gap = shipCenterX() - tornadoX;
+    let tSpeed = 3.0 * effTornadoMul();
+    if (gap < 6) tSpeed *= 0.92;
+    /* rubber band: however fast the ship runs, the tornado never
+       falls more than ~S.maxGap behind -- it accelerates to match
+       the ship plus a catch-up term, with a hard cap as backstop */
+    if (gap > S.maxGap) {
+      tSpeed = Math.max(tSpeed, shipSpeed() + (gap - S.maxGap) * 0.9 + 0.6);
+    }
+    tornadoX += tSpeed * dt;
+    const hardCapX = shipCenterX() - (S.maxGap + 3);
+    if (tornadoX < hardCapX) tornadoX = hardCapX;
+    if (gap < 1.7) endRun('竜巻に呑まれた');
+    /* front waves: spawn on the effective interval (which itself
+       interpolates initial -> max level); chaos jitters it too */
+    frontWaveTimer -= dt;
+    if (frontWaveTimer <= 0) {
+      if (effFrontStrength() > 0) {
+        spawnFrontWave();
+        const jitter = 1 + (rnd() * 2 - 1) * Math.min(0.7, 0.35 * effFrontChaos());
+        frontWaveTimer = Math.max(0.4, effFrontInterval() * jitter);
+      } else frontWaveTimer = 0.5;
+    }
+    /* Capsize = inverted posture AND hull-water contact, sustained
+       briefly. Airborne flips are safe until splashdown. */
+    ship.angle = Math.atan2(ship.by - ship.sy, ship.bx - ship.sx);
+    if (isInverted() && hullInContact()) {
+      capsizeTimer += dt;
+      if (capsizeTimer > 0.08) endRun('転覆した');
+    } else capsizeTimer = Math.max(0, capsizeTimer - dt * 3);
+  } else if (state === 'over') {
+    /* while the captured ship is being flung away the funnel drifts
+       only slowly, so it stays in frame as the ship exits */
+    tornadoX += (blowActive ? 0.85 : 2.2) * dt;
+  }
+  if (blowActive) updateBlowAway(dt);
+
+  if (shipCenterX() > 33) recycleShift(12);
+}
+function recycleShift(shift) {
+  totalShift += shift;
+  ship.sx -= shift; ship.bx -= shift;
+  tornadoX -= shift; camX -= shift;
+  for (const w of frontWaves) w.x -= shift;
+  for (const p of spray) p.x -= shift;
+  for (const p of wake) p.x -= shift;
+  const recycled = [];
+  for (let i = 0; i < Nfluid; i++) {
+    px[i] -= shift;
+    if (px[i] < 0) recycled.push(i);
+  }
+  /* re-lay recycled particles as calm columns ahead, with a swell phase */
+  const startX = DOMAIN_W - shift;
+  const colsAvail = Math.floor(shift / dx);
+  let idx = 0;
+  for (let c = 0; c < colsAvail && idx < recycled.length; c++) {
+    const x = startX + (c + 0.5) * dx;
+    const sw = swellAt(totalShift + x);
+    for (let j = 0; j < rows && idx < recycled.length; j++, idx++) {
+      const i = recycled[idx], y = (j + 0.5) * dx;
+      px[i] = x + (rnd() - 0.5) * 0.02;
+      py[i] = y + sw * Math.pow(y / DEPTH, 3) + (rnd() - 0.5) * 0.02;
+      vx[i] = 0.15; vy[i] = 0;
+    }
+  }
+  for (; idx < recycled.length; idx++) {
+    const i = recycled[idx];
+    px[i] = DOMAIN_W - rnd() * shift;
+    py[i] = DEPTH - rnd() * 1.5;
+    vx[i] = 0; vy[i] = 0;
+  }
+}
+function endRun(reason) {
+  if (state !== 'run') return;
+  state = 'over'; overReason = reason; overTimer = 0.95; pressing = false;
+  if (reason === '竜巻に呑まれた') {
+    /* Capture is already decided above; from here the ship is simply
+       shown being wound up the funnel, tumbling, and flung off the
+       top-left of the screen. The game-over card waits until the
+       ship has essentially left the frame (R still restarts at once,
+       and the card button works as soon as it appears). Capsize
+       keeps the old behaviour and timing. */
+    blowActive = true; blowDone = false; blowT = 0;
+    blowDur = reducedMotion ? 1.5 : 2.0;
+    overTimer = blowDur * 0.9;
+    blowX0 = shipCenterX(); blowY0 = shipCenterY();
+    blowPrevX = blowX0; blowPrevY = blowY0;
+    blowAngle0 = ship.angle;
+    const gap0 = Math.max(0.4, blowX0 - tornadoX);
+    blowR0 = clamp(gap0, 0.9, 2.2);
+    blowTheta0 = Math.atan2(clamp(blowY0 - DEPTH, -1, 1), gap0);
+    blowOffX = blowX0 - (tornadoX + blowR0 * Math.cos(blowTheta0));
+    /* exit distances from the current view, so the ship leaves the
+       frame at any aspect ratio (portrait shows far more sky) */
+    blowRise = cssH * surfaceFrac / scale + 6;
+    blowFlingX = viewW * 0.34 + 3;
+    emitSpray(blowX0, Math.min(blowY0, DEPTH + 0.2), 26, 3.2, 1.6);
+  }
+  audioGameOver();
+  updateHint();
+}
+/* Scripted post-capture flight: the ship circles the funnel axis
+   (screen x oscillates around the funnel while y rises steadily),
+   the orbit widens toward the funnel mouth, the hull tumbles, and
+   a final diagonal fling carries it off the top-left of the screen.
+   Positions are written directly; the fluid still reacts to the hull
+   capsule passing through it, but nothing here affects the score. */
+function updateBlowAway(dt) {
+  blowT += dt;
+  if (blowDone) {
+    /* parked off-screen until restart: re-pin the hull each step so
+       gravity cannot drop the wreck back into the frame */
+    const hx = Math.cos(blowFinalA) * SHIP_L / 2, hy = Math.sin(blowFinalA) * SHIP_L / 2;
+    ship.sx = blowFinalX - hx; ship.bx = blowFinalX + hx;
+    ship.sy = blowFinalY - hy; ship.by = blowFinalY + hy;
+    ship.angle = blowFinalA; ship.omega = 0;
+    ship.svx = ship.svy = ship.bvx = ship.bvy = 0;
+    ship.fracS = ship.fracB = 0;
+    return;
+  }
+  const u = clamp(blowT / blowDur, 0, 1);
+  const orbit = 0.35 * u + 0.65 * Math.pow(u, 1.6);
+  const theta = blowTheta0 + Math.PI * 5 * orbit; /* 2.5 turns */
+  const r = blowR0 + (4.6 - blowR0) * Math.pow(u, 1.4);
+  const rise = blowRise * (0.18 * u + 0.82 * Math.pow(u, 1.7));
+  const lean = 1.15 * clamp(rise / 8, 0, 1); /* funnel leans left aloft */
+  const w = clamp((u - 0.62) / 0.38, 0, 1);
+  const fling = w * w;
+  const cx = tornadoX - lean + r * Math.cos(theta)
+    + blowOffX * (1 - u) * (1 - u) - blowFlingX * fling;
+  const cy = blowY0 + rise + 0.45 * Math.sin(theta - blowTheta0) * u + 3.5 * fling;
+  const spin = reducedMotion ? Math.PI * 2 : Math.PI * 4;
+  const a = blowAngle0 + spin * (0.3 * u + 0.7 * Math.pow(u, 1.5));
+  const hx = Math.cos(a) * SHIP_L / 2, hy = Math.sin(a) * SHIP_L / 2;
+  ship.sx = cx - hx; ship.bx = cx + hx;
+  ship.sy = cy - hy; ship.by = cy + hy;
+  ship.angle = a;
+  ship.omega = spin * (0.3 + 1.05 * Math.sqrt(u)) / blowDur;
+  const cvx = (cx - blowPrevX) / dt, cvy = (cy - blowPrevY) / dt;
+  blowPrevX = cx; blowPrevY = cy;
+  ship.svx = cvx + ship.omega * hy; ship.svy = cvy - ship.omega * hx;
+  ship.bvx = cvx - ship.omega * hy; ship.bvy = cvy + ship.omega * hx;
+  ship.fracS = ship.fracB = 0;
+  if (u >= 1) {
+    blowDone = true;
+    blowFinalX = cx; blowFinalY = cy; blowFinalA = a;
+  }
+}
+</script>
+<script>
+/* ================= rendering ================= */
+const stage = $('stage'), canvas = $('game'), ctx = canvas.getContext('2d');
+let cssW = 960, cssH = 600, dpr = 1, camX = 23.2, scale = 32, viewW = 30, surfaceFrac = 0.63;
+const spray = [], wake = [], debris = [], rainDrops = [], stars = [], clouds = [];
+for (let i = 0; i < 170; i++) stars.push({ x: rnd(), y: rnd() * 0.55, r: 0.6 + rnd() * 1.4, tw: rnd() * 6.28 });
+for (let i = 0; i < 9; i++) clouds.push({ x: rnd() * 70, y: 0.04 + rnd() * 0.2, w: 130 + rnd() * 220, sp: 0.5 + rnd() });
+for (let i = 0; i < 46; i++) debris.push({ a: rnd() * 6.28, t: rnd(), r: 0.7 + rnd() * 0.9, sp: 2.4 + rnd() * 2.6 });
+for (let i = 0; i < 150; i++) rainDrops.push({ x: rnd(), y: rnd(), v: 0.7 + rnd() * 0.6 });
+let lightning = 0, boltPts = null, sprayAcc = 0, wakeAcc = 0;
+
+function resize() {
+  const r = stage.getBoundingClientRect();
+  cssW = Math.max(300, r.width); cssH = Math.max(300, r.height);
+  dpr = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+}
+window.addEventListener('resize', resize);
+resize();
+
+function X(x) { return (x - camX) * scale + cssW / 2; }
+function Y(y) { return cssH * surfaceFrac - (y - DEPTH) * scale; }
+function hash1(n) { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); }
+
+const surfBins = new Float32Array(260), surfFoam = new Float32Array(260), surfTmp = new Float32Array(260);
+function computeSurface(x0, binW, nb) {
+  for (let b = 0; b < nb; b++) { surfBins[b] = -999; surfFoam[b] = 0; }
+  for (let i = 0; i < Nfluid; i++) {
+    if (rho[i] < 420 || py[i] > 8.6) continue;
+    const b = ((px[i] - x0) / binW) | 0;
+    if (b < 0 || b >= nb) continue;
+    if (py[i] > surfBins[b]) {
+      surfBins[b] = py[i];
+      surfFoam[b] = Math.hypot(vx[i], vy[i]);
+    }
+  }
+  let last = DEPTH - 0.32;
+  for (let b = 0; b < nb; b++) { if (surfBins[b] < -100) surfBins[b] = last; else last = surfBins[b]; }
+  surfTmp.set(surfBins.subarray(0, nb));
+  for (let b = 1; b < nb - 1; b++) {
+    const a = surfTmp[b - 1], c = surfTmp[b], d = surfTmp[b + 1];
+    surfBins[b] = a < c ? (c < d ? c : (a < d ? d : a)) : (a < d ? a : (c < d ? d : c));
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    surfTmp.set(surfBins.subarray(0, nb));
+    for (let b = 0; b < nb; b++) {
+      const a = surfTmp[Math.max(0, b - 1)], c = surfTmp[Math.min(nb - 1, b + 1)];
+      surfBins[b] = (a + surfTmp[b] * 2 + c) / 4;
+    }
+  }
+}
+const palette = [];
+for (let i = 0; i < 14; i++) {
+  const t = i / 13;
+  const r = Math.round(lerp(4, 38, t)), g = Math.round(lerp(34, 128, t)), b = Math.round(lerp(56, 160, t));
+  palette.push(`rgb(${r},${g},${b})`);
+}
+
+function drawSky(dt) {
+  const g = ctx.createLinearGradient(0, 0, 0, cssH * 0.72);
+  g.addColorStop(0, '#040d1a'); g.addColorStop(0.55, '#0a2438'); g.addColorStop(1, '#17455f');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, cssW, cssH);
+  /* The whole sky scrolls with the ship's progress, like the
+     deep-sea band: offsets come from the camera's ABSOLUTE travel
+     (totalShift + camX), not camX alone. camX drops by the recycle
+     shift every time the sea is recycled, which used to yank the
+     stars/clouds/ridge back to the right and make the scroll look
+     stuck; totalShift rises by the same amount, so the sum is
+     continuous. Parallax factors: stars and moon crawl, clouds are
+     faster, the ridge in between. No time-based horizontal drift
+     except the clouds' slow autonomous drift below, so when the
+     ship stops the sky stops too. */
+  const scrollPx = (totalShift + camX) * scale;
+  const wrapX = (x, period) => ((x % period) + period) % period;
+  /* stars (batched in 3 alpha groups) */
+  for (let gI = 0; gI < 3; gI++) {
+    ctx.fillStyle = `rgba(220,240,250,${0.3 + gI * 0.22})`;
+    ctx.beginPath();
+    for (let i = gI; i < stars.length; i += 3) {
+      const s = stars[i];
+      const sx = wrapX(s.x * cssW - scrollPx * 0.08, cssW);
+      const tw = 0.75 + 0.25 * Math.sin(simTime * 1.7 + s.tw);
+      ctx.moveTo(sx + s.r * tw, s.y * cssH);
+      ctx.arc(sx, s.y * cssH, s.r * tw, 0, 6.283);
+    }
+    ctx.fill();
+  }
+  /* moon: slowest of all, wrapping around the screen over a long run */
+  const mr = Math.max(18, cssH * 0.038);
+  const mx = wrapX(cssW * 0.84 + mr * 1.6 - scrollPx * 0.03, cssW + mr * 3.2) - mr * 1.6;
+  const my = cssH * 0.15;
+  const mg = ctx.createRadialGradient(mx, my, mr * 0.4, mx, my, mr * 4.2);
+  mg.addColorStop(0, 'rgba(240,248,255,0.5)'); mg.addColorStop(0.25, 'rgba(190,220,240,0.16)'); mg.addColorStop(1, 'rgba(190,220,240,0)');
+  ctx.fillStyle = mg; ctx.beginPath(); ctx.arc(mx, my, mr * 4.2, 0, 6.283); ctx.fill();
+  ctx.fillStyle = '#eef6fb'; ctx.beginPath(); ctx.arc(mx, my, mr, 0, 6.283); ctx.fill();
+  ctx.fillStyle = 'rgba(180,205,220,0.5)';
+  ctx.beginPath(); ctx.arc(mx - mr * 0.35, my - mr * 0.2, mr * 0.16, 0, 6.283); ctx.fill();
+  ctx.beginPath(); ctx.arc(mx + mr * 0.3, my + mr * 0.35, mr * 0.12, 0, 6.283); ctx.fill();
+  /* clouds: progress parallax plus a slow autonomous drift */
+  for (const c of clouds) {
+    const sx = wrapX(c.x * scale - scrollPx * 0.3 - simTime * c.sp * 4, cssW + 420) - 420;
+    const sy = c.y * cssH, w = c.w;
+    ctx.fillStyle = 'rgba(9,25,40,0.58)';
+    for (let k = 0; k < 5; k++) {
+      const ex = sx + (k - 2) * w * 0.2, ey = sy + Math.sin(k * 2.1 + c.x) * 7;
+      ctx.beginPath(); ctx.ellipse(ex, ey, w * 0.24, w * 0.085, 0, 0, 6.283); ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(120,170,200,0.10)';
+    ctx.beginPath(); ctx.ellipse(sx, sy - w * 0.05, w * 0.42, w * 0.06, 0, 0, 6.283); ctx.fill();
+  }
+  /* distant ridge */
+  const baseY = Y(DEPTH + 0.15);
+  ctx.fillStyle = 'rgba(8,32,48,0.92)';
+  ctx.beginPath(); ctx.moveTo(0, baseY);
+  for (let sx = 0; sx <= cssW; sx += 14) {
+    const wx = (sx + scrollPx * 0.45) / scale;
+    const ridge = Math.max(0, Math.sin(wx * 0.16) * 0.55 + Math.sin(wx * 0.043 + 2) * 0.9 - 0.8);
+    ctx.lineTo(sx, baseY - ridge * scale * 0.85);
+  }
+  ctx.lineTo(cssW, baseY); ctx.closePath(); ctx.fill();
+  if (lightning > 0.02) {
+    ctx.fillStyle = `rgba(220,235,255,${(lightning * 0.16).toFixed(3)})`;
+    ctx.fillRect(0, 0, cssW, cssH);
+    if (boltPts) {
+      ctx.strokeStyle = `rgba(235,245,255,${(lightning * 0.9).toFixed(3)})`;
+      ctx.lineWidth = 2; ctx.beginPath();
+      ctx.moveTo(boltPts[0][0], boltPts[0][1]);
+      for (let i = 1; i < boltPts.length; i++) ctx.lineTo(boltPts[i][0], boltPts[i][1]);
+      ctx.stroke();
+    }
+  }
+}
+
+function drawTornado(dt) {
+  const tx = tornadoX;
+  if (X(tx) < -cssW * 0.4 || X(tx) > cssW * 1.4) return;
+  const baseY = DEPTH - 0.25, topY = 12.9;
+  const centerAt = t => tx - 1.15 * t + Math.sin(simTime * 2.1 + t * 5.2) * 0.34 * t;
+  const halfAt = t => (0.85 + 2.9 * Math.pow(t, 1.35)) * (0.55 + 0.25 * effTornadoLift());
+  /* funnel silhouette */
+  ctx.beginPath();
+  const SEG = 26;
+  for (let i = 0; i <= SEG; i++) {
+    const t = i / SEG, y = lerp(baseY, topY, t);
+    const sx = X(centerAt(t) - halfAt(t)), sy = Y(y);
+    if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+  }
+  for (let i = SEG; i >= 0; i--) {
+    const t = i / SEG, y = lerp(baseY, topY, t);
+    ctx.lineTo(X(centerAt(t) + halfAt(t)), Y(y));
+  }
+  ctx.closePath();
+  const fg = ctx.createLinearGradient(0, Y(topY), 0, Y(baseY));
+  fg.addColorStop(0, 'rgba(88,116,138,0.34)');
+  fg.addColorStop(0.6, 'rgba(130,165,185,0.26)');
+  fg.addColorStop(1, 'rgba(185,215,228,0.30)');
+  ctx.fillStyle = fg; ctx.fill();
+  /* swirl bands */
+  ctx.lineWidth = Math.max(1.4, scale * 0.05);
+  for (let i = 0; i < 22; i++) {
+    const t = i / 22, y = lerp(baseY + 0.25, topY - 0.5, t);
+    const cxp = X(centerAt(t)), hw = halfAt(t) * scale;
+    const phase = simTime * (4.6 - t * 1.6) + i * 1.35;
+    const off = Math.sin(phase) * hw * 0.36;
+    const a = 0.10 + 0.16 * (0.5 + 0.5 * Math.cos(phase));
+    ctx.strokeStyle = `rgba(215,236,246,${a.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(cxp + off, Y(y), hw * (0.72 + 0.2 * Math.cos(phase)), Math.max(2, scale * 0.09), 0, 0.15, Math.PI - 0.15);
+    ctx.stroke();
+  }
+  /* debris */
+  ctx.fillStyle = 'rgba(200,224,236,0.75)';
+  for (const d of debris) {
+    d.a += dt * d.sp * (1.6 - d.t);
+    const y = lerp(baseY + 0.3, topY - 1.2, d.t);
+    const rx = halfAt(d.t) * d.r;
+    const sx = X(centerAt(d.t) + Math.cos(d.a) * rx);
+    const sy = Y(y) + Math.sin(d.a) * scale * 0.16;
+    const sz = 1.4 + d.t * 2.2;
+    ctx.fillRect(sx - sz / 2, sy - sz / 2, sz, sz * 0.7);
+  }
+  /* storm cloud cap */
+  const capX = X(centerAt(1)), capY = Y(topY + 0.35);
+  ctx.fillStyle = 'rgba(10,28,44,0.94)';
+  for (let k = 0; k < 7; k++) {
+    const ex = capX + (k - 3) * scale * 1.15;
+    const ey = capY + Math.sin(k * 1.9 + 1) * scale * 0.22;
+    ctx.beginPath();
+    ctx.ellipse(ex, ey, scale * (1.5 + hash1(k * 7 + 3) * 0.9), scale * 0.62, 0, 0, 6.283);
+    ctx.fill();
+  }
+  /* base spray ring */
+  ctx.fillStyle = 'rgba(205,235,246,0.35)';
+  for (let k = 0; k < 9; k++) {
+    const a = simTime * 3.4 + k * 0.7;
+    const sx = X(tx + Math.cos(a) * (1.1 + 0.4 * Math.sin(a * 2)));
+    const sy = Y(baseY + 0.12 + Math.abs(Math.sin(a * 1.7)) * 0.4);
+    ctx.beginPath(); ctx.ellipse(sx, sy, scale * 0.34, scale * 0.1, 0, 0, 6.283); ctx.fill();
+  }
+}
+
+/* Underwater continuation of the funnel: a murky vortex column from
+   the funnel's base down past the seabed to the bottom edge of the
+   screen, so the tornado does not stop at the initial water surface.
+   Drawn after drawSea() (see render) so the surface fill and the
+   seabed strip do not cover it; the ship is still drawn in front.
+   Purely graphical: centre, width at the surface and the swirl-band
+   phase continue the above-water funnel, darkening/bluing with depth. */
+function drawTornadoUnderwater() {
+  const tx = tornadoX;
+  if (X(tx) < -cssW * 0.4 || X(tx) > cssW * 1.4) return;
+  const topY = DEPTH + 0.02;
+  /* world y of the screen's bottom edge, overshot a little */
+  const botY = DEPTH - (cssH * (1 - surfaceFrac)) / scale - 0.6;
+  const halfBase = 0.85 * (0.55 + 0.25 * effTornadoLift());
+  const centerAtU = u => tx - 0.35 * u * u + Math.sin(simTime * 1.6 + u * 5.0) * 0.20 * u;
+  const halfAtU = u => halfBase * (1 + 0.85 * u) + 0.22 * u
+    + Math.sin(simTime * 2.3 + u * 9.0) * 0.05 * u;
+  const SEG = 28;
+  const trace = widen => {
+    ctx.beginPath();
+    for (let i = 0; i <= SEG; i++) {
+      const u = i / SEG, y = lerp(topY, botY, u);
+      const sx = X(centerAtU(u) - halfAtU(u) * widen), sy = Y(y);
+      if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+    }
+    for (let i = SEG; i >= 0; i--) {
+      const u = i / SEG, y = lerp(topY, botY, u);
+      ctx.lineTo(X(centerAtU(u) + halfAtU(u) * widen), Y(y));
+    }
+    ctx.closePath();
+  };
+  const cxG = X(centerAtU(0.45)), hwG = halfAtU(1) * scale * 1.05;
+  /* diffuse outer murk, soft-edged like the main column */
+  trace(1.75);
+  let g = ctx.createLinearGradient(cxG - hwG * 1.75, 0, cxG + hwG * 1.75, 0);
+  g.addColorStop(0, 'rgba(60,120,150,0)');
+  g.addColorStop(0.3, 'rgba(60,120,150,0.07)');
+  g.addColorStop(0.5, 'rgba(80,140,165,0.10)');
+  g.addColorStop(0.7, 'rgba(60,120,150,0.07)');
+  g.addColorStop(1, 'rgba(60,120,150,0)');
+  ctx.fillStyle = g; ctx.fill();
+  /* main column with soft sides */
+  trace(1);
+  g = ctx.createLinearGradient(cxG - hwG, 0, cxG + hwG, 0);
+  g.addColorStop(0, 'rgba(90,150,175,0)');
+  g.addColorStop(0.28, 'rgba(90,150,175,0.17)');
+  g.addColorStop(0.5, 'rgba(145,198,218,0.30)');
+  g.addColorStop(0.72, 'rgba(90,150,175,0.17)');
+  g.addColorStop(1, 'rgba(90,150,175,0)');
+  ctx.fillStyle = g; ctx.fill();
+  /* darker and bluer with depth, but still readable over the seabed */
+  ctx.save();
+  trace(1); ctx.clip();
+  g = ctx.createLinearGradient(0, Y(topY), 0, Y(botY));
+  g.addColorStop(0, 'rgba(10,42,62,0)');
+  g.addColorStop(0.55, 'rgba(8,36,56,0.16)');
+  g.addColorStop(1, 'rgba(6,28,46,0.30)');
+  ctx.fillStyle = g;
+  ctx.fillRect(cxG - hwG * 2, Y(topY), hwG * 4, Y(botY) - Y(topY));
+  ctx.restore();
+  /* sediment stirred up where the column crosses the seabed */
+  const uBed = clamp(topY / (topY - botY), 0, 1);
+  ctx.fillStyle = 'rgba(95,135,140,0.13)';
+  ctx.beginPath();
+  ctx.ellipse(X(centerAtU(uBed)), Y(0.05), halfAtU(uBed) * scale * 1.55, scale * 0.22, 0, 0, 6.283);
+  ctx.fill();
+  /* swirl bands continuing the funnel's, fading with depth */
+  ctx.lineWidth = Math.max(1.3, scale * 0.045);
+  const NB = 18;
+  for (let i = 0; i < NB; i++) {
+    const u = 0.02 + 0.96 * (i / (NB - 1));
+    const y = lerp(topY, botY, u);
+    const cxp = X(centerAtU(u)), hw = halfAtU(u) * scale;
+    const phase = simTime * (4.4 - u * 1.4) - i * 1.35;
+    const off = Math.sin(phase) * hw * 0.36;
+    const a = (0.05 + 0.13 * (0.5 + 0.5 * Math.cos(phase))) * (1 - u * 0.45);
+    ctx.strokeStyle = `rgba(195,228,242,${a.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(cxp + off, Y(y), hw * (0.72 + 0.2 * Math.cos(phase)), Math.max(2, scale * 0.07), 0, 0.15, Math.PI - 0.15);
+    ctx.stroke();
+  }
+  /* bubbles and grit spiralling up the column */
+  for (let k = 0; k < 34; k++) {
+    const f = (hash1(k * 7 + 2) + simTime * (0.05 + hash1(k * 3 + 1) * 0.05)) % 1;
+    const u = 1 - f;
+    const ang = hash1(k * 11 + 3) * 6.283 + simTime * (1.8 + hash1(k * 5) * 1.4);
+    const rr = (0.25 + hash1(k * 13 + 4) * 0.65) * halfAtU(u);
+    const sx = X(centerAtU(u) + Math.cos(ang) * rr);
+    const sy = Y(lerp(topY, botY, u)) + Math.sin(ang) * scale * 0.10;
+    const sz = 1 + hash1(k * 17) * 1.8;
+    const a = 0.30 * (1 - u * 0.55) * Math.min(1, f * 6);
+    ctx.fillStyle = `rgba(205,238,248,${a.toFixed(3)})`;
+    ctx.beginPath(); ctx.arc(sx, sy, sz, 0, 6.283); ctx.fill();
+  }
+}
+
+function drawSeabed() {
+  /* seabed */
+  const bedY = Y(0);
+  if (bedY < cssH) {
+    const g2 = ctx.createLinearGradient(0, bedY, 0, cssH);
+    g2.addColorStop(0, '#0a1f2c'); g2.addColorStop(1, '#030b13');
+    ctx.fillStyle = g2; ctx.fillRect(0, bedY, cssW, cssH - bedY);
+    ctx.fillStyle = 'rgba(16,44,58,0.9)';
+    const k0 = Math.floor((camX - viewW / 2) / 3);
+    for (let k = k0; k < k0 + viewW / 3 + 2; k++) {
+      const wx = k * 3 + hash1(k) * 1.6;
+      const rw = 0.7 + hash1(k * 3 + 1) * 1.1;
+      ctx.beginPath();
+      ctx.ellipse(X(wx), bedY + scale * 0.06, rw * scale * 0.5, scale * 0.16, 0, Math.PI, 0);
+      ctx.fill();
+      if (hash1(k * 5 + 2) > 0.45) {
+        ctx.strokeStyle = 'rgba(24,80,74,0.75)'; ctx.lineWidth = Math.max(1.5, scale * 0.045);
+        ctx.beginPath();
+        const bx = X(wx + rw * 0.3);
+        ctx.moveTo(bx, bedY);
+        ctx.quadraticCurveTo(bx + Math.sin(simTime * 1.3 + k) * scale * 0.12, bedY - scale * 0.4, bx + Math.sin(simTime * 1.7 + k * 2) * scale * 0.2, bedY - scale * 0.72);
+        ctx.stroke();
+      }
+    }
+  }
+}
+
+function drawMoonGlitter() {
+  /* moon glitter */
+  ctx.fillStyle = 'rgba(220,240,250,0.20)';
+  const gxBase = camX + viewW * 0.3;
+  for (let k = 0; k < 26; k++) {
+    const wx = gxBase + (hash1(k * 13 + Math.floor(simTime * 2)) - 0.5) * 5;
+    const wy = DEPTH - 0.25 - hash1(k * 7 + Math.floor(simTime * 2)) * 0.8;
+    ctx.fillRect(X(wx), Y(wy), scale * (0.25 + hash1(k) * 0.5), 1.6);
+  }
+}
+
+function drawSea() {
+  const x0 = camX - viewW / 2 - 1.5, binW = 0.25;
+  const nb = Math.min(260, Math.ceil((viewW + 3) / binW));
+  computeSurface(x0, binW, nb);
+  if (S.display === 'surface') {
+    const g = ctx.createLinearGradient(0, Y(DEPTH + 0.6), 0, Y(-0.4));
+    g.addColorStop(0, 'rgba(24,96,128,0.96)');
+    g.addColorStop(0.35, 'rgba(13,64,96,0.97)');
+    g.addColorStop(1, 'rgba(4,30,50,0.99)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(X(x0), Y(surfBins[0]));
+    for (let b = 1; b < nb - 1; b++) {
+      const mxp = X(x0 + (b + 0.5) * binW), myp = Y((surfBins[b] + surfBins[b + 1]) / 2);
+      ctx.quadraticCurveTo(X(x0 + b * binW), Y(surfBins[b]), mxp, myp);
+    }
+    ctx.lineTo(X(x0 + nb * binW), Y(surfBins[nb - 1]));
+    ctx.lineTo(X(x0 + nb * binW), cssH + 4);
+    ctx.lineTo(X(x0), cssH + 4);
+    ctx.closePath(); ctx.fill();
+  }
+  drawSeabed();
+  /* particles (batched by colour: one fill per palette entry + foam) */
+  const particlesOnly = S.display === 'particles';
+  const baseR = Math.max(1.6, dx * scale * 0.54 * S.renderR * (particlesOnly ? 1.3 : 1));
+  const viewL = camX - viewW / 2 - 1, viewR = camX + viewW / 2 + 1;
+  ctx.globalAlpha = particlesOnly ? 0.94 : 0.5;
+  for (let c = 0; c < 14; c++) {
+    ctx.fillStyle = palette[c];
+    ctx.beginPath();
+    let any = false;
+    for (let i = 0; i < Nfluid; i++) {
+      const x = px[i], y = py[i];
+      if (x < viewL || x > viewR || y < -0.3) continue;
+      if (y > DEPTH - 1.7 && (rho[i] < 730 || vx[i] * vx[i] + vy[i] * vy[i] > 6.8)) continue;
+      const t = clamp(y / DEPTH, 0, 1);
+      if (Math.min(13, (t * 14) | 0) !== c) continue;
+      const sx = X(x), sy = Y(y);
+      ctx.moveTo(sx + baseR, sy);
+      ctx.arc(sx, sy, baseR, 0, 6.283);
+      any = true;
+    }
+    if (any) ctx.fill();
+  }
+  ctx.globalAlpha = 0.8;
+  ctx.fillStyle = '#d7f1f8';
+  ctx.beginPath();
+  let anyFoam = false;
+  const foamR = baseR * 0.66;
+  for (let i = 0; i < Nfluid; i++) {
+    const x = px[i], y = py[i];
+    if (x < viewL || x > viewR || y <= DEPTH - 1.7) continue;
+    if (rho[i] >= 730 && vx[i] * vx[i] + vy[i] * vy[i] <= 6.8) continue;
+    const sx = X(x), sy = Y(y);
+    ctx.moveTo(sx + foamR, sy);
+    ctx.arc(sx, sy, foamR, 0, 6.283);
+    anyFoam = true;
+  }
+  if (anyFoam) ctx.fill();
+  ctx.globalAlpha = 1;
+  /* surface line + foam crests */
+  if (!particlesOnly) {
+    ctx.strokeStyle = 'rgba(170,225,242,0.55)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(X(x0), Y(surfBins[0]));
+    for (let b = 1; b < nb - 1; b++) {
+      const mxp = X(x0 + (b + 0.5) * binW), myp = Y((surfBins[b] + surfBins[b + 1]) / 2);
+      ctx.quadraticCurveTo(X(x0 + b * binW), Y(surfBins[b]), mxp, myp);
+    }
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(225,246,252,0.8)';
+    for (let b = 0; b < nb; b++) {
+      if (surfFoam[b] > 1.9) {
+        const sx = X(x0 + b * binW), sy = Y(surfBins[b]);
+        ctx.beginPath(); ctx.ellipse(sx, sy, binW * scale * 0.55, 2.2, 0, 0, 6.283); ctx.fill();
+      }
+    }
+  }
+  drawMoonGlitter();
+}
+
+/* Public display mode ("public"): lightweight translucent-particle
+   water, no surface polygon. This replaces the earlier metaball pass,
+   which measured heavy (in the audit browser the public mode ran at
+   ~23 FPS where particles-only ran at ~35 FPS on the same scene):
+   stamping a density field, reading it back with getImageData (a
+   GPU->CPU sync), running a per-pixel JS loop over ~200k pixels and
+   putImageData-ing it back every frame.
+   No blur at all: each particle is a hard-edged disc drawn directly
+   on the main canvas at full resolution (no radial-gradient rim
+   fade, no low-resolution offscreen upscale), and transparency is
+   the only shading -- overlapping discs accumulate alpha, so nearby
+   particles merge into one body of water with density shading while
+   isolated spray separates as crisp droplets, and the surface
+   outline stays in focus. Colour still varies with depth (bright
+   teal near the surface, dark blue deep down) from a fixed palette,
+   and there is no pale centre, so no particle reads as a white
+   nucleus (the old "frog egg" look). Each disc is filled separately
+   on purpose: batching them into one path would fill the union once
+   and lose the alpha accumulation. No pixel readback and no
+   per-pixel loop, and the pass is drawn AFTER the ship and tornado
+   (see render) so waves pass in front of the hull without hiding
+   it. The white wake/spray lines are drawn later in drawEffects,
+   unchanged. */
+const PUB_TINTS = 18;
+const pubColors = [];
+for (let i = 0; i < PUB_TINTS; i++) {
+  const t = i / (PUB_TINTS - 1);
+  const r = Math.round(lerp(46, 4, t)), g = Math.round(lerp(132, 30, t)), b = Math.round(lerp(160, 54, t));
+  /* flat alpha, no gradient: with the disc radius below a point in
+     the bulk is covered by ~2.8 discs on average, so 0.48 per disc
+     accumulates to ~0.84 in the bulk (just translucent: the ship
+     shows through) while a lone droplet stays a single 0.48 disc */
+  pubColors.push(`rgba(${r},${g},${b},0.48)`);
+}
+function drawPublicWater() {
+  /* disc radius just under one particle spacing: enough overlap for
+     a continuous body with no holes, and the fringe past the topmost
+     particles is a single crisp arc, so the surface edge reads sharp
+     rather than out of focus */
+  const R = Math.max(2.2, dx * scale * 0.95 * S.renderR);
+  const viewL = camX - viewW / 2 - 1, viewR = camX + viewW / 2 + 1;
+  ctx.save();
+  ctx.globalAlpha = 1;
+  /* grouped by depth tint to avoid fillStyle churn; the per-particle
+     fill inside is what makes overlaps accumulate alpha */
+  for (let c = 0; c < PUB_TINTS; c++) {
+    ctx.fillStyle = pubColors[c];
+    for (let i = 0; i < Nfluid; i++) {
+      const x = px[i], y = py[i];
+      if (x < viewL || x > viewR || y < -0.3) continue;
+      const t = clamp((DEPTH + 0.55 - y) / 4.6, 0, 1);
+      if (Math.min(PUB_TINTS - 1, (t * PUB_TINTS) | 0) !== c) continue;
+      const sx = X(x), sy = Y(y);
+      if (sy < -R || sy > cssH + R) continue;
+      ctx.beginPath();
+      ctx.arc(sx, sy, R, 0, 6.283);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+/* Public mode only: the strip below the seabed (where the FPS chip
+   sits in the other modes) is filled with quiet deep seawater --
+   a darkening gradient, light shafts, plankton and a few rising
+   bubbles -- drawn in FRONT of the underwater funnel, so the
+   tornado's lower column is hidden in this band while it stays
+   visible through the particle water above the seabed. The other
+   two modes do not draw this band at all.
+   Everything in the band scrolls with the ship's progress: positions
+   are driven by the camera's absolute travel (totalShift + camX, so
+   the offset stays continuous across recycleShift, which drops camX
+   and raises totalShift by the same amount) at parallax factors a
+   little slower than the foreground seabed (1.0) -- farther shafts
+   and mottling slower, nearer plankton and bubbles faster. There is
+   no time-based horizontal drift, so when the ship stops the band
+   stops too (only the bubbles' rise, a gentle bob and the shafts'
+   sway remain as small autonomous motion). */
+function drawDeepSeaBand() {
+  const bedY = Y(0);
+  if (bedY >= cssH - 2) return; /* no empty strip at this aspect */
+  const t = reducedMotion ? 0 : simTime;
+  const scrollPx = (totalShift + camX) * scale;
+  const wrapX = (x, period) => ((x % period) + period) % period;
+  /* wavy top edge, always a little above the seabed line so no part
+     of the funnel column can peek through above the band; the wave
+     pattern itself travels left with progress */
+  const topBase = bedY - scale * 0.2;
+  const waveAmp = Math.min(3.2, scale * 0.06);
+  const topAt = sx => topBase
+    + Math.sin((sx + scrollPx * 0.65) * 0.011) * waveAmp
+    + Math.sin((sx + scrollPx * 0.65) * 0.029) * waveAmp * 0.55;
+  const traceBand = () => {
+    ctx.beginPath();
+    ctx.moveTo(-4, topAt(-4));
+    for (let sx = 0; sx <= cssW + 24; sx += 24) ctx.lineTo(sx, topAt(sx));
+    ctx.lineTo(cssW + 4, cssH + 4);
+    ctx.lineTo(-4, cssH + 4);
+    ctx.closePath();
+  };
+  traceBand();
+  const g = ctx.createLinearGradient(0, topBase, 0, cssH);
+  g.addColorStop(0, '#0c3a56');
+  g.addColorStop(0.32, '#06263e');
+  g.addColorStop(0.72, '#041a2e');
+  g.addColorStop(1, '#020f1d');
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.save();
+  traceBand();
+  ctx.clip();
+  const bandH = cssH - topBase;
+  /* soft mottling so the gradient is not a flat slab (far layer) */
+  for (let k = 0; k < 5; k++) {
+    const mx = wrapX(hash1(k * 31 + 7) * cssW * 1.2 - scrollPx * 0.45, cssW * 1.2) - cssW * 0.1;
+    const my = topBase + bandH * (0.25 + hash1(k * 17 + 3) * 0.6);
+    const mr = cssW * (0.16 + hash1(k * 13 + 5) * 0.14);
+    const mg = ctx.createRadialGradient(mx, my, 0, mx, my, mr);
+    const light = k % 2 === 0;
+    mg.addColorStop(0, light ? 'rgba(46,110,140,0.13)' : 'rgba(1,8,16,0.20)');
+    mg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = mg;
+    ctx.fillRect(mx - mr, my - mr, mr * 2, mr * 2);
+  }
+  /* light shafts slanting down from the surface: they travel left
+     with progress (far layer) and only sway gently on their own */
+  for (let k = 0; k < 6; k++) {
+    const sway = Math.sin(t * 0.24 + k * 1.7) * cssW * 0.012;
+    const x0 = wrapX(((hash1(k * 41 + 11) + k / 6) % 1.15) * cssW - scrollPx * 0.5, cssW * 1.2)
+      - cssW * 0.1 + sway;
+    const wTop = cssW * (0.028 + hash1(k * 7 + 2) * 0.035);
+    const slant = bandH * 0.42;
+    /* nested narrowing passes feather the shaft's side edges */
+    for (let layer = 0; layer < 5; layer++) {
+      const f = 1 - layer * 0.18;
+      const lg = ctx.createLinearGradient(0, topBase, 0, cssH);
+      lg.addColorStop(0, 'rgba(140,205,228,0.022)');
+      lg.addColorStop(0.6, 'rgba(110,180,210,0.010)');
+      lg.addColorStop(1, 'rgba(110,180,210,0)');
+      ctx.fillStyle = lg;
+      ctx.beginPath();
+      ctx.moveTo(x0 - wTop * f / 2, topBase - 4);
+      ctx.lineTo(x0 + wTop * f / 2, topBase - 4);
+      ctx.lineTo(x0 + slant + wTop * 0.9 * f, cssH + 4);
+      ctx.lineTo(x0 + slant - wTop * 0.9 * f, cssH + 4);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  /* faint caustic ripples just under the top edge */
+  ctx.lineWidth = 1.4;
+  for (let k = 0; k < 4; k++) {
+    const ry = topBase + bandH * (0.1 + k * 0.13);
+    ctx.strokeStyle = `rgba(150,215,235,${(0.07 - k * 0.014).toFixed(3)})`;
+    ctx.beginPath();
+    for (let sx = 0; sx <= cssW; sx += 18) {
+      const px2 = sx + scrollPx * 0.65;
+      const sy = ry + Math.sin(px2 * 0.02 + k * 2.4) * 2.4
+        + Math.sin(px2 * 0.047 + k) * 1.2;
+      if (sx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+    }
+    ctx.stroke();
+  }
+  /* plankton: tiny and dim, carried left by progress at a per-particle
+     parallax depth (0.55-0.85, just behind the seabed) -- texture,
+     not information; no time-based drift, only a gentle bob */
+  for (let k = 0; k < 90; k++) {
+    const depth = 0.55 + hash1(k * 7 + 21) * 0.3;
+    const sx = wrapX(hash1(k * 19 + 4) * (cssW + 40) - scrollPx * depth, cssW + 40) - 20;
+    const sy = topBase + 6 + hash1(k * 23 + 8) * Math.max(8, bandH - 14)
+      + Math.sin(t * 0.4 + k * 1.3) * 2.2;
+    const r = 0.7 + hash1(k * 29 + 6) * 1.5;
+    const a = 0.1 + hash1(k * 37 + 9) * 0.3;
+    ctx.fillStyle = k % 7 === 0
+      ? `rgba(150,230,205,${a.toFixed(3)})`
+      : `rgba(175,220,240,${a.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, 6.283);
+    ctx.fill();
+  }
+  /* a few bubbles rising through the band, also carried left by
+     progress (near layer) so they do not stick to the screen */
+  for (let k = 0; k < 20; k++) {
+    const f = (hash1(k * 43 + 12) + t * (0.018 + hash1(k * 5 + 3) * 0.03)) % 1;
+    const depth = 0.65 + hash1(k * 59 + 18) * 0.25;
+    const sx = wrapX(hash1(k * 47 + 14) * (cssW + 40) - scrollPx * depth, cssW + 40) - 20
+      + Math.sin(t * 0.9 + k * 2.1) * 3;
+    const sy = cssH - f * bandH;
+    const r = 1 + hash1(k * 53 + 16) * 2.2;
+    ctx.fillStyle = `rgba(190,232,248,${(0.16 * Math.min(1, f * 5)).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, 6.283);
+    ctx.fill();
+  }
+  ctx.restore();
+  /* faint light rim along the wavy top edge */
+  ctx.strokeStyle = 'rgba(135,200,225,0.14)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  for (let sx = 0; sx <= cssW + 24; sx += 24) {
+    if (sx === 0) ctx.moveTo(sx, topAt(sx)); else ctx.lineTo(sx, topAt(sx));
+  }
+  ctx.stroke();
+}
+
+function drawShip() {
+  const mx = shipCenterX(), my = shipCenterY();
+  ctx.save();
+  ctx.translate(X(mx), Y(my));
+  ctx.rotate(-ship.angle);
+  ctx.scale(scale, -scale);
+  /* lantern glow */
+  const lg = ctx.createRadialGradient(-1.78, 0.95, 0.05, -1.78, 0.95, 2.1);
+  lg.addColorStop(0, 'rgba(255,196,110,0.55)');
+  lg.addColorStop(0.4, 'rgba(255,170,80,0.16)');
+  lg.addColorStop(1, 'rgba(255,170,80,0)');
+  ctx.fillStyle = lg;
+  ctx.beginPath(); ctx.arc(-1.78, 0.95, 2.1, 0, 6.283); ctx.fill();
+  /* hull */
+  const hg = ctx.createLinearGradient(0, 0.5, 0, -0.6);
+  hg.addColorStop(0, '#8a5a34'); hg.addColorStop(0.55, '#6e4525'); hg.addColorStop(1, '#4a2c16');
+  ctx.fillStyle = hg;
+  ctx.beginPath();
+  ctx.moveTo(-1.72, 0.34);
+  ctx.lineTo(1.55, 0.4);
+  ctx.quadraticCurveTo(2.05, 0.44, 2.12, 0.3);
+  ctx.quadraticCurveTo(1.85, -0.28, 1.15, -0.52);
+  ctx.lineTo(-1.3, -0.55);
+  ctx.quadraticCurveTo(-1.72, -0.4, -1.72, 0.34);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(30,17,8,0.8)'; ctx.lineWidth = 0.045; ctx.stroke();
+  /* hull stripe + planks */
+  ctx.strokeStyle = 'rgba(240,214,170,0.75)'; ctx.lineWidth = 0.07;
+  ctx.beginPath(); ctx.moveTo(-1.7, 0.22); ctx.lineTo(1.7, 0.28); ctx.stroke();
+  ctx.strokeStyle = 'rgba(40,22,10,0.45)'; ctx.lineWidth = 0.03;
+  for (const yy of [-0.08, -0.3]) {
+    ctx.beginPath(); ctx.moveTo(-1.62, yy); ctx.quadraticCurveTo(0, yy - 0.08, 1.55, yy + 0.12); ctx.stroke();
+  }
+  /* deck */
+  ctx.fillStyle = '#a97a4b';
+  ctx.fillRect(-1.68, 0.34, 3.3, 0.09);
+  /* cabin */
+  ctx.fillStyle = '#7d5433';
+  ctx.fillRect(-0.55, 0.43, 1.05, 0.62);
+  ctx.fillStyle = '#5d3c21';
+  ctx.beginPath();
+  ctx.moveTo(-0.68, 1.05); ctx.lineTo(0.62, 1.05); ctx.lineTo(0.45, 1.24); ctx.lineTo(-0.5, 1.24);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#ffd98f';
+  ctx.fillRect(-0.32, 0.62, 0.34, 0.3);
+  ctx.fillRect(0.16, 0.62, 0.24, 0.3);
+  ctx.strokeStyle = 'rgba(50,30,14,0.9)'; ctx.lineWidth = 0.035;
+  ctx.strokeRect(-0.32, 0.62, 0.34, 0.3); ctx.strokeRect(0.16, 0.62, 0.24, 0.3);
+  /* mast + furled sail + flag */
+  ctx.strokeStyle = '#4a2f1a'; ctx.lineWidth = 0.07;
+  ctx.beginPath(); ctx.moveTo(0.95, 0.4); ctx.lineTo(0.95, 2.55); ctx.stroke();
+  ctx.lineWidth = 0.05;
+  ctx.beginPath(); ctx.moveTo(0.95, 0.78); ctx.lineTo(-0.15, 1.28); ctx.stroke();
+  ctx.fillStyle = '#e8ddc8';
+  ctx.beginPath();
+  ctx.moveTo(0.92, 0.82); ctx.lineTo(-0.1, 1.3); ctx.lineTo(0.05, 1.06); ctx.lineTo(0.9, 0.66);
+  ctx.closePath(); ctx.fill();
+  const flutter = Math.sin(simTime * 11) * 0.09 + Math.sin(simTime * 17.3) * 0.05;
+  const wind = clamp(0.4 + Math.abs(shipSpeed()) * 0.14, 0.4, 1.25);
+  ctx.fillStyle = '#d8553f';
+  ctx.beginPath();
+  ctx.moveTo(0.95, 2.55);
+  ctx.quadraticCurveTo(0.95 - 0.34 * wind, 2.52 + flutter, 0.95 - 0.62 * wind, 2.42 + flutter * 1.6);
+  ctx.quadraticCurveTo(0.95 - 0.3 * wind, 2.36 + flutter * 0.6, 0.95, 2.34);
+  ctx.closePath(); ctx.fill();
+  /* lantern post */
+  ctx.strokeStyle = '#3c2716'; ctx.lineWidth = 0.05;
+  ctx.beginPath(); ctx.moveTo(-1.66, 0.4); ctx.lineTo(-1.78, 1.02); ctx.stroke();
+  ctx.fillStyle = '#ffca7a';
+  ctx.beginPath(); ctx.arc(-1.78, 0.95, 0.11, 0, 6.283); ctx.fill();
+  ctx.strokeStyle = 'rgba(60,38,18,0.95)'; ctx.lineWidth = 0.03;
+  ctx.strokeRect(-1.9, 0.82, 0.24, 0.27);
+  /* crates */
+  ctx.fillStyle = '#96683c'; ctx.fillRect(-1.45, 0.43, 0.42, 0.36);
+  ctx.strokeStyle = 'rgba(50,30,14,0.7)'; ctx.lineWidth = 0.03;
+  ctx.strokeRect(-1.45, 0.43, 0.42, 0.36);
+  ctx.restore();
+}
+
+function emitSpray(x, y, n, spread, power) {
+  for (let i = 0; i < n; i++) {
+    if (spray.length > 420) return;
+    spray.push({
+      x: x + (rnd() - 0.5) * 0.3, y: y + (rnd() - 0.5) * 0.2,
+      vx: -power * (0.5 + rnd()) + (rnd() - 0.5) * spread,
+      vy: 1 + rnd() * 2.2,
+      life: 0, max: 0.5 + rnd() * 0.7, r: 0.05 + rnd() * 0.09,
+    });
+  }
+}
+function drawEffects(dt) {
+  /* wake foam (all modes, public included: the white wake/spray
+     line at splashdown is drawn as before) */
+  for (let i = wake.length - 1; i >= 0; i--) {
+    const w = wake[i]; w.life += dt;
+    if (w.life > w.max) { wake.splice(i, 1); continue; }
+    const t = w.life / w.max;
+    ctx.fillStyle = `rgba(205,238,248,${(0.34 * (1 - t)).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(X(w.x), Y(w.y), scale * (0.3 + t * 0.9), scale * 0.07 * (1 + t), 0, 0, 6.283);
+    ctx.fill();
+  }
+  /* spray */
+  ctx.fillStyle = 'rgba(222,245,252,0.85)';
+  for (let i = spray.length - 1; i >= 0; i--) {
+    const p = spray[i]; p.life += dt;
+    if (p.life > p.max) { spray.splice(i, 1); continue; }
+    p.vy -= 6.5 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+    ctx.globalAlpha = 0.85 * (1 - p.life / p.max);
+    ctx.beginPath(); ctx.arc(X(p.x), Y(p.y), Math.max(1.2, p.r * scale), 0, 6.283); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  /* rain */
+  const gap = shipCenterX() - tornadoX;
+  const rainI = clamp((11 - gap) / 11, 0, 1);
+  if (rainI > 0.03 && !reducedMotion) {
+    ctx.strokeStyle = `rgba(190,220,238,${(0.34 * rainI).toFixed(3)})`;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    const count = Math.floor(rainDrops.length * rainI);
+    for (let i = 0; i < count; i++) {
+      const d = rainDrops[i];
+      d.y += dt * d.v * 1.5; d.x -= dt * d.v * 0.35;
+      if (d.y > 1) { d.y = -0.02; d.x = rnd() * 1.2; }
+      if (d.x < -0.05) d.x += 1.25;
+      const sx = d.x * cssW, sy = d.y * cssH, len = 13 * d.v;
+      /* in public mode rain stops at the sea surface, so it does not
+         streak through the deep-sea band at the bottom */
+      if (S.display === 'public' && sy > Y(DEPTH) + scale * 0.4) continue;
+      ctx.moveTo(sx, sy); ctx.lineTo(sx - len * 0.32, sy + len);
+    }
+    ctx.stroke();
+  }
+  /* vignette + danger */
+  const vg = ctx.createRadialGradient(cssW / 2, cssH * 0.52, Math.min(cssW, cssH) * 0.42, cssW / 2, cssH * 0.52, Math.max(cssW, cssH) * 0.78);
+  vg.addColorStop(0, 'rgba(0,4,10,0)'); vg.addColorStop(1, 'rgba(0,4,10,0.44)');
+  ctx.fillStyle = vg; ctx.fillRect(0, 0, cssW, cssH);
+  const danger = Math.max(clamp((5.5 - gap) / 5.5, 0, 1), clamp((Math.abs(ship.angle) - 0.85) / 0.9, 0, 1));
+  if (danger > 0.03 && state === 'run') {
+    const pulse = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(simTime * 5.2);
+    const dg = ctx.createRadialGradient(cssW / 2, cssH / 2, Math.min(cssW, cssH) * 0.36, cssW / 2, cssH / 2, Math.max(cssW, cssH) * 0.72);
+    dg.addColorStop(0, 'rgba(255,60,40,0)');
+    dg.addColorStop(1, `rgba(255,60,40,${(0.26 * danger * (0.55 + 0.45 * pulse)).toFixed(3)})`);
+    ctx.fillStyle = dg; ctx.fillRect(0, 0, cssW, cssH);
+  }
+}
+
+function render(dt) {
+  const aspect = cssW / cssH;
+  viewW = aspect >= 1.5 ? 31 : aspect >= 1.1 ? 26 : aspect >= 0.8 ? 21.5 : 18.5;
+  surfaceFrac = aspect >= 1.1 ? 0.63 : 0.67;
+  scale = cssW / viewW;
+  /* during the tornado blow-away the camera stays where the capture
+     happened, so the ship visibly leaves the frame instead of the
+     camera chasing it */
+  if (!blowActive) {
+    const targetCam = shipCenterX() + 3.2;
+    camX += (targetCam - camX) * (1 - Math.exp(-3.2 * dt));
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drawSky(dt);
+  drawTornado(dt);
+  if (S.display === 'public') {
+    /* water in front of ship and tornado; seabed and the underwater
+       funnel stay behind it, visible through the translucent water */
+    drawSeabed();
+    drawTornadoUnderwater();
+    drawShip();
+    drawPublicWater();
+    /* deep-sea band over the empty strip below the seabed; drawn
+       last so it also hides the funnel's lower column there */
+    drawDeepSeaBand();
+  } else {
+    drawSea();
+    drawTornadoUnderwater();
+    drawShip();
+  }
+  drawEffects(dt);
+  if (paused) {
+    ctx.fillStyle = 'rgba(3,12,20,0.35)'; ctx.fillRect(0, 0, cssW, cssH);
+  }
+}
+</script>
+<script>
+/* ================= procedural audio ================= */
+let AC = null, masterGain = null, windGain = null, windFilter = null;
+let thrustGain = null, thrustOsc = null, thrustNoiseGain = null;
+let muted = false, splashCooldown = 0, creakCooldown = 0;
+function initAudio() {
+  if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
+  const ACtor = window.AudioContext || window.webkitAudioContext;
+  if (!ACtor) return;
+  AC = new ACtor();
+  masterGain = AC.createGain();
+  masterGain.gain.value = muted ? 0 : 0.9;
+  masterGain.connect(AC.destination);
+  const noiseBuf = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate);
+  const data = noiseBuf.getChannelData(0);
+  let last = 0;
+  for (let i = 0; i < data.length; i++) {
+    const white = Math.random() * 2 - 1;
+    last = (last + 0.02 * white) / 1.02;
+    data[i] = last * 3.2;
+  }
+  const mkNoise = () => {
+    const src = AC.createBufferSource();
+    src.buffer = noiseBuf; src.loop = true; src.start();
+    return src;
+  };
+  /* wind: band-passed noise, driven by tornado distance */
+  windFilter = AC.createBiquadFilter();
+  windFilter.type = 'bandpass'; windFilter.frequency.value = 420; windFilter.Q.value = 0.65;
+  windGain = AC.createGain(); windGain.gain.value = 0;
+  mkNoise().connect(windFilter); windFilter.connect(windGain); windGain.connect(masterGain);
+  /* thrust: low saw + low-passed noise */
+  thrustOsc = AC.createOscillator();
+  thrustOsc.type = 'sawtooth'; thrustOsc.frequency.value = 52;
+  const thrustFilter = AC.createBiquadFilter();
+  thrustFilter.type = 'lowpass'; thrustFilter.frequency.value = 240;
+  thrustGain = AC.createGain(); thrustGain.gain.value = 0;
+  thrustOsc.connect(thrustFilter); thrustFilter.connect(thrustGain); thrustGain.connect(masterGain);
+  thrustOsc.start();
+  const tnFilter = AC.createBiquadFilter();
+  tnFilter.type = 'lowpass'; tnFilter.frequency.value = 520;
+  thrustNoiseGain = AC.createGain(); thrustNoiseGain.gain.value = 0;
+  mkNoise().connect(tnFilter); tnFilter.connect(thrustNoiseGain); thrustNoiseGain.connect(masterGain);
+  AC._noiseBuf = noiseBuf;
+}
+function audioUpdate(dt) {
+  if (!AC) return;
+  const t = AC.currentTime;
+  const gap = shipCenterX() - tornadoX;
+  const closeness = clamp(1.12 - gap / 23, 0, 1);
+  /* tornado wind kept at about half its former level; the
+     distance-driven swell itself is unchanged */
+  const windVol = (state === 'ready' ? 0.35 : 1) * Math.pow(closeness, 1.5) * 0.25 + 0.008;
+  windGain.gain.setTargetAtTime(paused ? 0 : windVol, t, 0.18);
+  windFilter.frequency.setTargetAtTime(360 + closeness * 980 + Math.sin(simTime * 0.7) * 60, t, 0.25);
+  const thrusting = pressing && state === 'run' && !paused;
+  const sp = Math.abs(shipSpeed());
+  thrustGain.gain.setTargetAtTime(thrusting ? 0.055 + sp * 0.006 : 0, t, 0.09);
+  thrustNoiseGain.gain.setTargetAtTime(thrusting ? 0.05 + sp * 0.008 : 0, t, 0.09);
+  thrustOsc.frequency.setTargetAtTime(48 + sp * 7.5 + (thrusting ? 16 : 0), t, 0.12);
+  splashCooldown -= dt; creakCooldown -= dt;
+}
+function audioSplash(strength) {
+  if (!AC || splashCooldown > 0) return;
+  splashCooldown = 0.16;
+  const t = AC.currentTime;
+  const src = AC.createBufferSource(); src.buffer = AC._noiseBuf;
+  src.playbackRate.value = 1.6 + Math.random() * 0.7;
+  const f = AC.createBiquadFilter(); f.type = 'bandpass';
+  f.frequency.value = 900 + Math.random() * 700; f.Q.value = 0.8;
+  const g = AC.createGain();
+  const vol = clamp(strength, 0.02, 0.3);
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+  src.connect(f); f.connect(g); g.connect(masterGain);
+  src.start(t, Math.random() * 1.2); src.stop(t + 0.36);
+}
+function audioCreak(strength) {
+  if (!AC || creakCooldown > 0) return;
+  creakCooldown = 1.3;
+  const t = AC.currentTime;
+  const o = AC.createOscillator(); o.type = 'triangle';
+  const f0 = 92 + Math.random() * 50;
+  o.frequency.setValueAtTime(f0, t);
+  o.frequency.exponentialRampToValueAtTime(f0 * (0.72 + Math.random() * 0.2), t + 0.42);
+  const g = AC.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(clamp(strength, 0.01, 0.09), t + 0.09);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.48);
+  o.connect(g); g.connect(masterGain);
+  o.start(t); o.stop(t + 0.52);
+}
+function audioChime() {
+  if (!AC) return;
+  const t = AC.currentTime;
+  for (const [freq, delay] of [[784, 0], [1175, 0.12]]) {
+    const o = AC.createOscillator(); o.type = 'sine'; o.frequency.value = freq;
+    const g = AC.createGain();
+    g.gain.setValueAtTime(0.0001, t + delay);
+    g.gain.exponentialRampToValueAtTime(0.07, t + delay + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + delay + 0.7);
+    o.connect(g); g.connect(masterGain);
+    o.start(t + delay); o.stop(t + delay + 0.75);
+  }
+}
+function audioGameOver() {
+  if (!AC) return;
+  const t = AC.currentTime;
+  const o = AC.createOscillator(); o.type = 'sine';
+  o.frequency.setValueAtTime(392, t);
+  o.frequency.exponentialRampToValueAtTime(131, t + 1.1);
+  const g = AC.createGain();
+  g.gain.setValueAtTime(0.1, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 1.25);
+  o.connect(g); g.connect(masterGain);
+  o.start(t); o.stop(t + 1.3);
+}
+
+/* ================= HUD / hint ================= */
+const hudDist = $('hudDist'), hudBest = $('hudBest'), hudSpeed = $('hudSpeed');
+const gapLabel = $('gapLabel'), gapFill = $('gapFill'), hintEl = $('hint'), hudDiff = $('hudDiff');
+const statsChip = $('statsChip'), panelStats = $('panelStats');
+let hintText = '';
+function setHint(text, warn) {
+  if (text === hintText) return;
+  hintText = text;
+  hintEl.textContent = text;
+  hintEl.classList.toggle('warn', !!warn);
+}
+function updateHint() {
+  if (paused) { setHint('一時停止中 — 「再開」で続きへ'); return; }
+  if (state === 'ready') { setHint('画面を長押し（またはスペース）で加速'); return; }
+  if (state === 'over') { setHint('航海終了 — もう一度挑戦しよう'); return; }
+  const gap = shipCenterX() - tornadoX;
+  if (isInverted()) setHint(hullInContact() ? '転覆姿勢で着水！' : '転覆姿勢 — 着水前に姿勢を戻せ！', true);
+  else if (recoveryActive) setHint('深く沈んだ船が浮上中…', true);
+  else if (Math.abs(ship.angle) > 0.85) setHint('船が大きく傾いている！離して立て直せ', true);
+  else if (gap < 4.5) setHint('竜巻が近い！加速しろ', true);
+  else if (pressing && ship.angle > 0.34) setHint('船首が上がっている…そろそろ離す頃合い', true);
+  else if (pressing && ship.fracS + ship.fracB < 0.25) setHint('宙に浮いている！着水の姿勢に注意', true);
+  else if (pressing) setHint('加速中 — 速度が乗ると跳ねて転覆する');
+  else setHint('離すと減速 — 波の背で加速しよう');
+}
+function showMilestone(m) {
+  const el = $('milestone');
+  /* public mode shows the distance only, no difficulty level */
+  el.textContent = S.display === 'public'
+    ? m + ' m'
+    : m + ' m' + (diffLevel >= maxDiffLevel() && m >= maxDiffLevel() * 100
+      ? '　最高難易度 Lv ' + diffLevel
+      : '　難易度 Lv ' + diffLevel);
+  el.classList.remove('show');
+  void el.offsetWidth;
+  el.classList.add('show');
+  audioChime();
+}
+let fpsEma = 60, stepMsEma = 0, statsTimer = 0;
+const capsizeWarn = $('capsizeWarn');
+let capsizeWarnText = '';
+function updateHud(dt) {
+  hudDist.textContent = Math.floor(distance);
+  hudBest.textContent = Math.floor(best);
+  const spNow = shipSpeed();
+  hudSpeed.textContent = (Math.abs(spNow) < 0.05 ? 0 : spNow).toFixed(1);
+  const gap = Math.max(0, shipCenterX() - tornadoX);
+  gapLabel.textContent = state === 'ready' ? '竜巻が迫ってくる' : `竜巻まで ${gap.toFixed(0)} m`;
+  gapFill.style.width = clamp(gap / Math.max(S.maxGap, 1) * 100, 2, 100) + '%';
+  hudDiff.textContent = diffLevel >= maxDiffLevel()
+    ? 'Lv ' + diffLevel + '（最高）'
+    : 'Lv ' + diffLevel + '　次レベルまで ' + Math.max(0, Math.ceil((diffLevel + 1) * 100 - distance)) + ' m';
+  gapFill.classList.toggle('danger', gap < 6 && state === 'run');
+  /* public mode: no capsize warning bubble (the other modes keep it) */
+  const warnOn = state === 'run' && isInverted() && S.display !== 'public';
+  capsizeWarn.classList.toggle('show', warnOn);
+  if (warnOn) {
+    const t = hullInContact() ? '転覆姿勢で着水！' : '転覆姿勢 — このまま着水すると転覆！姿勢を戻せ';
+    if (t !== capsizeWarnText) { capsizeWarnText = t; capsizeWarn.textContent = t; }
+  }
+  statsTimer -= dt;
+  if (statsTimer <= 0) {
+    statsTimer = 0.25;
+    let nbSum = 0;
+    for (let i = 0; i < Nfluid; i += 7) nbSum += nCount[i];
+    const avgNb = nbSum / Math.ceil(Nfluid / 7);
+    statsChip.innerHTML = `FPS <b>${fpsEma.toFixed(0)}</b>　粒子 <b>${Nfluid.toLocaleString()}</b><br>1ステップ <b>${stepMsEma.toFixed(2)}</b> ms　MLS <b>${S.mls ? 'ON' : 'OFF'}</b>`;
+    panelStats.innerHTML =
+      `FPS <b>${fpsEma.toFixed(0)}</b> / 1ステップ <b>${stepMsEma.toFixed(2)} ms</b> (dt=1/180, 1フレーム最大6ステップ)\n` +
+      `流体粒子 <b>${Nfluid.toLocaleString()}</b> + 境界粒子 ${(N - Nfluid).toLocaleString()} / 平均近傍 <b>${avgNb.toFixed(1)}</b>\n` +
+      `dx=${dx.toFixed(2)}m h=${h.toFixed(3)}m 粒子質量=${pmass.toFixed(0)}kg MLS=${S.mls ? 'ON' : 'OFF'}\n` +
+      `前方波 <b>${frontWaves.length}</b> 個 / 転覆接触 <b>${hullContactEma.toFixed(1)}</b> / しきい値 ${S.capsizeContact}\n` +
+      `難易度 <b>Lv ${diffLevel}/${maxDiffLevel()}</b> 進行 <b>${(diffT * 100).toFixed(0)}%</b>（上昇カーブは要素ごとに個別）\n` +
+      `実効値: 荒さ ${effRoughness().toFixed(2)} / 竜巻速さ ${effTornadoMul().toFixed(2)} / 吸い上げ ${effTornadoLift().toFixed(2)}\n` +
+      `　前方波 ${effFrontStrength().toFixed(2)} / 間隔 ${effFrontInterval().toFixed(1)}s / 乱雑さ ${effFrontChaos().toFixed(2)}`;
+  }
+  updateHint();
+}
+
+/* ================= input ================= */
+function pressStart() {
+  initAudio();
+  if (paused) return;
+  if (state === 'ready') {
+    state = 'run';
+    $('readyTitle').classList.add('hidden');
+  }
+  if (state === 'run') pressing = true;
+  updateHint();
+}
+function pressEnd() { pressing = false; updateHint(); }
+function setSettingsUnlocked(v) {
+  settingsUnlocked = v;
+  $('stage').classList.toggle('settings-unlocked', v);
+}
+/* The owner unlock is deliberately awkward: the screen must be
+   stopped (before the start, paused, or after game over — i.e. play
+   is not progressing) and the gesture must be held for a full 2 s.
+   Callers only arm the hold while stopped, so a press that starts
+   during play never unlocks even if the game is paused while it is
+   still held; resuming play (or ending the gesture) before 2 s
+   cancels the hold. */
+const UNLOCK_HOLD_MS = 2000;
+function screenStopped() { return paused || state !== 'run'; }
+function unlockGestureAllowed() {
+  return S.display === 'public' && !settingsUnlocked && screenStopped();
+}
+let unlockHoldTimer = 0;
+function cancelUnlockHold() {
+  clearInterval(unlockHoldTimer);
+  unlockHoldTimer = 0;
+}
+function armUnlockHold(stillHeld, onUnlock) {
+  cancelUnlockHold();
+  const t0 = performance.now();
+  unlockHoldTimer = setInterval(() => {
+    if (!stillHeld() || !unlockGestureAllowed()) { cancelUnlockHold(); return; }
+    if (performance.now() - t0 >= UNLOCK_HOLD_MS) {
+      cancelUnlockHold();
+      setSettingsUnlocked(true);
+      if (onUnlock) onUnlock();
+    }
+  }, 50);
+}
+function inUnlockCorner(e) {
+  const r = $('stage').getBoundingClientRect();
+  return e.clientX >= r.right - 76 && e.clientY <= r.top + 76;
+}
+canvas.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  /* a 2 s long press in the top-right corner while stopped is the
+     owner's unlock gesture; don't start accelerating while it is
+     held there (during play the corner accelerates like anywhere) */
+  if (unlockGestureAllowed() && inUnlockCorner(e)) return;
+  canvas.setPointerCapture(e.pointerId); pressStart();
+});
+/* Long-press unlock for touch devices (top-right corner, 2 s, only
+   while stopped). The click that follows the release is swallowed
+   so a long press over the mute/pause/settings buttons does not
+   also trigger them. */
+let cornerPointer = null, cornerX = 0, cornerY = 0, swallowClick = false;
+$('stage').addEventListener('pointerdown', e => {
+  if (!unlockGestureAllowed() || !inUnlockCorner(e)) return;
+  cornerPointer = e.pointerId; cornerX = e.clientX; cornerY = e.clientY;
+  armUnlockHold(() => cornerPointer === e.pointerId, () => { swallowClick = true; });
+}, true);
+function cornerCancel(e) {
+  if (e.pointerId !== cornerPointer) return;
+  cancelUnlockHold();
+  cornerPointer = null;
+  if (swallowClick) setTimeout(() => { swallowClick = false; }, 600);
+}
+$('stage').addEventListener('pointermove', e => {
+  if (e.pointerId === cornerPointer &&
+      Math.hypot(e.clientX - cornerX, e.clientY - cornerY) > 14) cornerCancel(e);
+}, true);
+$('stage').addEventListener('pointerup', cornerCancel, true);
+$('stage').addEventListener('pointercancel', cornerCancel, true);
+$('stage').addEventListener('click', e => {
+  if (!swallowClick) return;
+  swallowClick = false;
+  e.preventDefault(); e.stopPropagation();
+}, true);
+canvas.addEventListener('pointerup', pressEnd);
+canvas.addEventListener('pointercancel', pressEnd);
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+let sKeyHeld = false;
+window.addEventListener('keydown', e => {
+  if (e.code === 'Space' || e.code === 'ArrowRight') {
+    e.preventDefault();
+    if (!e.repeat) {
+      if (state === 'over' && $('gameOver').classList.contains('show')) restart();
+      else pressStart();
+    }
+  } else if (e.code === 'KeyR') restart();
+  else if (e.code === 'KeyM') toggleMute();
+  else if (e.code === 'KeyP') togglePause();
+  else if (e.code === 'KeyS' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    /* owner unlock for the hidden settings button (not shown on
+       screen): S must be held for a full 2 s while the screen is
+       stopped — a short press, or pressing it during play, does
+       nothing. Ignore it while typing in a settings field. */
+    const t = e.target;
+    if (!(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) &&
+        unlockGestureAllowed()) {
+      sKeyHeld = true;
+      armUnlockHold(() => sKeyHeld);
+    }
+  }
+});
+window.addEventListener('keyup', e => {
+  if (e.code === 'Space' || e.code === 'ArrowRight') pressEnd();
+  else if (e.code === 'KeyS') { sKeyHeld = false; cancelUnlockHold(); }
+});
+window.addEventListener('blur', () => {
+  /* a keyup/pointerup may never arrive after focus loss */
+  sKeyHeld = false;
+  cornerPointer = null;
+  cancelUnlockHold();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && state === 'run' && !paused) togglePause(true);
+});
+function restart() {
+  initAudio();
+  initSim();
+  if (paused) togglePause();
+}
+function toggleMute() {
+  muted = !muted;
+  $('btnMute').textContent = muted ? '音 OFF' : '音 ON';
+  if (masterGain) masterGain.gain.setTargetAtTime(muted ? 0 : 0.9, AC.currentTime, 0.05);
+}
+function togglePause(force) {
+  paused = force === true ? true : !paused;
+  $('btnPause').textContent = paused ? '再開' : '止める';
+  pressing = false;
+  updateHint();
+}
+$('btnMute').addEventListener('click', () => { initAudio(); toggleMute(); });
+$('btnPause').addEventListener('click', () => togglePause());
+$('btnRestart').addEventListener('click', restart);
+$('btnReset').addEventListener('click', restart);
+$('btnSettings').addEventListener('click', () => {
+  /* in public mode the panel only opens after the owner unlock */
+  if (S.display === 'public' && !settingsUnlocked) return;
+  $('panel').inert = false;
+  $('panel').classList.add('open');
+});
+$('btnClosePanel').addEventListener('click', () => {
+  $('panel').classList.remove('open');
+  $('panel').inert = true;
+});
+
+/* ================= settings wiring ================= */
+$('presetSeg').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-preset]');
+  if (!btn || btn.dataset.preset === S.preset) return;
+  S.preset = btn.dataset.preset;
+  for (const b of $('presetSeg').children) b.classList.toggle('active', b === btn);
+  initSim();
+});
+/* Public mode trims the screen down: HUD is distance / best / speed
+   only (difficulty, tornado gap, FPS stats and tips are hidden via
+   the .public-mode CSS) and the start subtitle is the one-line
+   control note. The other two modes keep the full HUD and text.
+   Public mode also hides the settings button (see the CSS above)
+   until the owner unlocks it for the session; the other modes
+   always show it. */
+function syncDisplayMode() {
+  const pub = S.display === 'public';
+  $('stage').classList.toggle('public-mode', pub);
+  $('stage').classList.toggle('settings-unlocked', settingsUnlocked);
+  $('readySubtitle').textContent = pub
+    ? 'ボタンを押し続けて加速'
+    : '竜巻から逃げて、できるだけ遠くへ。';
+  for (const b of $('displaySeg').children) b.classList.toggle('active', b.dataset.display === S.display);
+}
+$('displaySeg').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-display]');
+  if (!btn) return;
+  S.display = btn.dataset.display;
+  /* returning to public mode re-locks the settings button; the
+     owner unlocks it again with the same gesture */
+  if (S.display === 'public') settingsUnlocked = false;
+  syncDisplayMode();
+});
+syncDisplayMode();
+$('mlsToggle').addEventListener('change', e => { S.mls = e.target.checked; });
+const SLIDERS = [];
+function bindSlider(id, outId, key, fmt, onChange, range) {
+  const el = $(id), out = $(outId);
+  const r = range || { min: parseFloat(el.min), max: parseFloat(el.max) };
+  const entry = { el, out, key, fmt, onChange, r };
+  SLIDERS.push(entry);
+  const toSlider = v => r.log
+    ? (v <= 0 ? 0 : clamp((Math.log(v) - Math.log(r.logMin)) / (Math.log(r.max) - Math.log(r.logMin)), 0, 1) * 1000)
+    : v;
+  const fromSlider = t => r.log
+    ? (t <= 0 ? 0 : Math.exp(Math.log(r.logMin) + (t / 1000) * (Math.log(r.max) - Math.log(r.logMin))))
+    : t;
+  entry.sync = () => { el.value = toSlider(S[key]); out.value = fmt(S[key]); };
+  entry.sync();
+  el.addEventListener('input', () => {
+    S[key] = clamp(fromSlider(parseFloat(el.value)), r.min, r.max);
+    out.value = fmt(S[key]);
+    if (onChange) onChange();
+  });
+  out.addEventListener('change', () => {
+    const v = parseFloat(out.value);
+    if (isFinite(v)) {
+      S[key] = clamp(v, r.min, r.max);
+      entry.sync();
+      if (onChange) onChange();
+    } else entry.sync();
+  });
+  return entry;
+}
+bindSlider('sThrust', 'vThrust', 'thrust', v => v.toFixed(1));
+bindSlider('sRepel', 'vRepel', 'repel', v => v.toFixed(2));
+bindSlider('sWaterForce', 'vWaterForce', 'waterForce', v => v.toFixed(2));
+bindSlider('sDrag', 'vDrag', 'drag', v => v.toFixed(2));
+bindSlider('sBounce', 'vBounce', 'bounce', v => v.toFixed(2));
+bindSlider('sTorque', 'vTorque', 'torque', v => v.toFixed(2));
+bindSlider('sVisc', 'vVisc', 'viscosity', v => v.toFixed(0), null, { min: 0, max: 3000, log: true, logMin: 5 });
+bindSlider('sH', 'vH', 'hRatio', v => v.toFixed(2), calibrate);
+bindSlider('sStiff', 'vStiff', 'stiffness', v => v.toFixed(0), null, { min: 50, max: 6000, log: true, logMin: 50 });
+bindSlider('sBuoy', 'vBuoy', 'buoyancy', v => v.toFixed(2));
+bindSlider('sMaxGap', 'vMaxGap', 'maxGap', v => v.toFixed(1));
+bindSlider('sStartGap', 'vStartGap', 'startGap', v => v.toFixed(1), () => {
+  if (state === 'ready') tornadoX = shipCenterX() - S.startGap;
+});
+bindSlider('sRender', 'vRender', 'renderR', v => v.toFixed(2));
+const diffMaxSlider = bindSlider('sDiffMaxDist', 'vDiffMaxDist', 'diffMaxDist', v => v.toFixed(0), () => {
+  S.diffMaxDist = clamp(Math.round(S.diffMaxDist / 100) * 100, 100, 3000);
+  diffMaxSlider.sync();
+  updateDifficulty();
+});
+bindSlider('sRough', 'vRough', 'roughness', v => v.toFixed(2));
+bindSlider('sRoughMax', 'vRoughMax', 'roughnessMax', v => v.toFixed(2));
+bindSlider('sTornado', 'vTornado', 'tornadoMul', v => v.toFixed(2));
+bindSlider('sTornadoMax', 'vTornadoMax', 'tornadoMulMax', v => v.toFixed(2));
+bindSlider('sTornadoLift', 'vTornadoLift', 'tornadoLift', v => v.toFixed(2));
+bindSlider('sTornadoLiftMax', 'vTornadoLiftMax', 'tornadoLiftMax', v => v.toFixed(2));
+bindSlider('sFrontWave', 'vFrontWave', 'frontWave', v => v.toFixed(2));
+bindSlider('sFrontWaveMax', 'vFrontWaveMax', 'frontWaveMax', v => v.toFixed(2));
+bindSlider('sFrontInterval', 'vFrontInterval', 'frontInterval', v => v.toFixed(1));
+bindSlider('sFrontIntervalMax', 'vFrontIntervalMax', 'frontIntervalMax', v => v.toFixed(1));
+bindSlider('sFrontChaos', 'vFrontChaos', 'frontChaos', v => v.toFixed(2));
+bindSlider('sFrontChaosMax', 'vFrontChaosMax', 'frontChaosMax', v => v.toFixed(2));
+bindSlider('sCapsizeContact', 'vCapsizeContact', 'capsizeContact', v => v.toFixed(1));
+function syncCurveSegs() {
+  document.querySelectorAll('.curve-seg').forEach(seg => {
+    const key = seg.dataset.curveKey;
+    for (const b of seg.children) b.classList.toggle('active', b.dataset.curve === S[key]);
+  });
+}
+syncCurveSegs();
+document.querySelectorAll('.curve-seg').forEach(seg => {
+  seg.addEventListener('click', e => {
+    const btn = e.target.closest('button[data-curve]');
+    if (!btn) return;
+    S[seg.dataset.curveKey] = btn.dataset.curve;
+    syncCurveSegs();
+    updateDifficulty();
+  });
+});
+
+function settingsSnapshot() {
+  const o = { preset: S.preset, mls: S.mls, display: S.display };
+  for (const k of CURVE_KEYS) o[k] = S[k];
+  for (const e of SLIDERS) o[e.key] = Math.round(S[e.key] * 1000) / 1000;
+  return o;
+}
+function applySettings(o) {
+  if (!o || typeof o !== 'object') return false;
+  let presetChanged = false;
+  if (PRESETS[o.preset] && o.preset !== S.preset) { S.preset = o.preset; presetChanged = true; }
+  if (typeof o.mls === 'boolean') S.mls = o.mls;
+  if (o.display === 'surface' || o.display === 'particles' || o.display === 'public') S.display = o.display;
+  /* legacy global curve applies to all six; per-element keys override it */
+  if (o.diffCurve === 'log' || o.diffCurve === 'linear' || o.diffCurve === 'exp') {
+    for (const k of CURVE_KEYS) S[k] = o.diffCurve;
+  }
+  for (const k of CURVE_KEYS) {
+    if (o[k] === 'log' || o[k] === 'linear' || o[k] === 'exp') S[k] = o[k];
+  }
+  for (const e of SLIDERS) {
+    if (isFinite(o[e.key])) S[e.key] = clamp(parseFloat(o[e.key]), e.r.min, e.r.max);
+    e.sync();
+  }
+  S.diffMaxDist = clamp(Math.round(S.diffMaxDist / 100) * 100, 100, 3000);
+  diffMaxSlider.sync();
+  syncCurveSegs();
+  updateDifficulty();
+  if (state === 'ready') tornadoX = shipCenterX() - S.startGap;
+  calibrate();
+  for (const b of $('presetSeg').children) b.classList.toggle('active', b.dataset.preset === S.preset);
+  syncDisplayMode();
+  $('mlsToggle').checked = S.mls;
+  if (presetChanged) initSim();
+  return true;
+}
+function settingsMsg(t) { $('settingsMsg').textContent = t; }
+$('btnCopySettings').addEventListener('click', async () => {
+  const json = JSON.stringify(settingsSnapshot());
+  $('settingsJson').value = json;
+  try {
+    await navigator.clipboard.writeText(json);
+    settingsMsg('設定JSONをコピーしました。');
+  } catch (e) {
+    $('settingsJson').select();
+    settingsMsg('下のJSONを選択しました。手動でコピーしてください。');
+  }
+});
+$('btnApplySettings').addEventListener('click', () => {
+  try {
+    const o = JSON.parse($('settingsJson').value);
+    settingsMsg(applySettings(o) ? '設定を適用しました。' : '設定として読めませんでした。');
+  } catch (e) { settingsMsg('JSONとして読めませんでした。貼り付け内容を確認してください。'); }
+});
+$('btnResetDefaults').addEventListener('click', () => {
+  applySettings(Object.assign({}, DEFAULTS));
+  settingsMsg('初期値に戻しました。');
+});
+const presetSlots = {};
+document.querySelectorAll('[data-slot-save]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    presetSlots[btn.dataset.slotSave] = settingsSnapshot();
+    document.querySelector(`[data-slot-load="${btn.dataset.slotSave}"]`).disabled = false;
+    settingsMsg('プリセット ' + btn.dataset.slotSave + ' に保存しました。');
+  });
+});
+document.querySelectorAll('[data-slot-load]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const o = presetSlots[btn.dataset.slotLoad];
+    if (o) { applySettings(JSON.parse(JSON.stringify(o))); settingsMsg('プリセット ' + btn.dataset.slotLoad + ' を呼び出しました。'); }
+  });
+});
+
+/* ================= main loop ================= */
+let lastT = performance.now(), accumulator = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  let dtReal = (now - lastT) / 1000;
+  lastT = now;
+  if (dtReal > 0.1) dtReal = 0.1;
+  if (dtReal > 0) fpsEma = fpsEma * 0.92 + (1 / Math.max(dtReal, 1e-4)) * 0.08;
+  if (!paused) {
+    accumulator += Math.min(dtReal, 0.05);
+    impactLevel = 0;
+    const t0 = performance.now();
+    let steps = 0;
+    while (accumulator >= DT && steps < 6) {
+      stepPhysics(DT);
+      accumulator -= DT;
+      steps++;
+    }
+    if (steps === 6) accumulator = 0;
+    if (steps > 0) {
+      const ms = (performance.now() - t0) / steps;
+      stepMsEma = stepMsEma === 0 ? ms : stepMsEma * 0.85 + ms * 0.15;
+    }
+    /* impact feedback: splash sound + bow spray */
+    if (impactLevel > 55 && state === 'run') {
+      audioSplash(impactLevel / 900);
+      emitSpray(impactX, impactY + 0.15, Math.min(16, impactLevel / 22 | 0), 2.4, 0.7);
+    }
+    if ((Math.abs(ship.omega) > 0.6 || Math.abs(ship.angle) > 0.95) && state === 'run') {
+      audioCreak(0.03 + Math.abs(ship.omega) * 0.05);
+    }
+    /* stern spray + wake while thrusting / moving */
+    if (pressing && state === 'run') {
+      sprayAcc += dtReal * 110;
+      while (sprayAcc >= 1) {
+        sprayAcc -= 1;
+        emitSpray(ship.sx - 0.4, ship.sy - 0.25, 1, 1.4, 1.6 + shipSpeed() * 0.22);
+      }
+    }
+    if (Math.abs(shipSpeed()) > 1.6 && ship.fracS > 0.12) {
+      wakeAcc += dtReal * Math.abs(shipSpeed()) * 4;
+      while (wakeAcc >= 1) {
+        wakeAcc -= 1;
+        wake.push({ x: ship.sx - 0.7, y: DEPTH - 0.3 + (rnd() - 0.5) * 0.15, life: 0, max: 1.6 + rnd() });
+        if (wake.length > 130) wake.shift();
+      }
+    }
+    /* spray trailing the ship as it is wound up the funnel */
+    if (blowActive && !blowDone && blowT < blowDur * 0.55) {
+      emitSpray(shipCenterX(), shipCenterY() - 0.3, 2, 2.6, 0.8);
+    }
+    /* lightning near the tornado */
+    if (lightning > 0) lightning = Math.max(0, lightning - dtReal * 5.5);
+    const gap = shipCenterX() - tornadoX;
+    if (!reducedMotion && state === 'run' && gap < 10 && Math.random() < dtReal * 0.14) {
+      lightning = 0.75 + Math.random() * 0.45;
+      const bx = X(tornadoX) + (Math.random() - 0.5) * scale * 4;
+      boltPts = [[bx, Y(12.4)]];
+      let cxp = bx;
+      for (let i = 1; i <= 6; i++) {
+        cxp += (Math.random() - 0.5) * 34;
+        boltPts.push([cxp, Y(12.4) + (Y(DEPTH) - Y(12.4)) * i / 6]);
+      }
+    }
+    if (state === 'over' && overTimer > 0) {
+      overTimer -= dtReal;
+      if (overTimer <= 0) {
+        $('goReason').textContent = overReason;
+        $('goDist').textContent = Math.floor(distance);
+        $('goBest').textContent = `ベスト ${Math.floor(best)} m`;
+        $('gameOver').classList.add('show');
+      }
+    }
+    audioUpdate(dtReal);
+  }
+  render(Math.min(dtReal, 0.05));
+  updateHud(dtReal);
+}
+initSim();
+requestAnimationFrame(frame);
+
+/* debug/verification hook (not part of the UI) */
+window.__voyage = {
+  get state() { return state; },
+  get distance() { return distance; },
+  get gap() { return shipCenterX() - tornadoX; },
+  get angleDeg() { return ship.angle * 180 / Math.PI; },
+  get speed() { return shipSpeed(); },
+  get particles() { return Nfluid; },
+  get fps() { return fpsEma; },
+  get stepMs() { return stepMsEma; },
+  get difficulty() { return diffLevel; },
+  get diffLevel() { return diffLevel; },
+  get maxDiffLevel() { return maxDiffLevel(); },
+  get diffProgress() { return diffT; },
+  get diffProgresses() {
+    const o = {};
+    for (const k of CURVE_KEYS) o[k] = curveProgress(S[k], diffT);
+    return o;
+  },
+  get effParams() {
+    return {
+      roughness: effRoughness(), tornadoMul: effTornadoMul(), tornadoLift: effTornadoLift(),
+      frontWave: effFrontStrength(), frontInterval: effFrontInterval(), frontChaos: effFrontChaos(),
+    };
+  },
+  setDistance(m) { distance = m; updateDifficulty(); },
+  get settings() { return settingsSnapshot(); },
+  get inverted() { return isInverted(); },
+  get hullContact() { return hullContactEma; },
+  get frontWaves() { return frontWaves.length; },
+  get shipX() { return shipCenterX(); },
+  get shipY() { return shipCenterY(); },
+  get shipMinY() { return Math.min(ship.sy, ship.by); },
+  get recovery() { return recoveryActive; },
+  get blowAway() { return blowActive; },
+  get blowProgress() { return blowActive ? clamp(blowT / blowDur, 0, 1) : 0; },
+  get shipScreenX() { return X(shipCenterX()); },
+  get camTravel() { return totalShift + camX; },
+  get shipScreenY() { return Y(shipCenterY()); },
+  get viewW() { return viewW; },
+  get viewH() { return cssH; },
+  spawnFrontWave,
+  setShip(o) {
+    o = o || {};
+    const cx = o.x != null ? o.x : shipCenterX();
+    const cy = o.y != null ? o.y : shipCenterY();
+    const a = o.angle || 0;
+    const hx = Math.cos(a) * SHIP_L / 2, hy = Math.sin(a) * SHIP_L / 2;
+    ship.sx = cx - hx; ship.bx = cx + hx;
+    ship.sy = cy - hy; ship.by = cy + hy;
+    const om = o.omega || 0;
+    ship.svx = (o.vx || 0) + om * hy; ship.svy = (o.vy || 0) - om * hx;
+    ship.bvx = (o.vx || 0) - om * hy; ship.bvy = (o.vy || 0) + om * hx;
+    ship.angle = a; capsizeTimer = 0; blowActive = false; blowDone = false;
+    if (o.run) { state = 'run'; $('readyTitle').classList.add('hidden'); }
+  },
+  applySettings,
+  press(v) { if (v) pressStart(); else pressEnd(); },
+  restart,
+};
+</script>
+</body>
+</html>
