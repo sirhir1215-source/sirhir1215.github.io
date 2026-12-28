@@ -310,7 +310,7 @@
         <div class="hud-sub">ベスト <span id="hudBest">0</span> m　速度 <span id="hudSpeed">0.0</span> m/s</div>
         <div class="hud-sub hud-diff">難易度 <span id="hudDiff">Lv 0　次レベルまで 100 m</span></div>
         <div class="gap-meter">
-          <div class="gap-label" id="gapLabel">竜巻まで 16 m</div>
+          <div class="gap-label" id="gapLabel">竜巻まで 20 m</div>
           <div class="gap-bar"><div class="gap-fill" id="gapFill"></div></div>
         </div>
       </div>
@@ -325,7 +325,7 @@
       <div class="capsize-warn" id="capsizeWarn" role="status"></div>
       <div class="pause-resume" id="pauseResume" role="status">ボタンを押して再開</div>
       <div class="stats-chip" id="statsChip">FPS <b>--</b>　粒子 <b>--</b><br>1ステップ <b>--</b> ms　MLS <b>OFF</b></div>
-      <div class="hint" id="hint">画面を長押し（またはスペース）で加速</div>
+      <div class="hint" id="hint">画面を長押し（またはキー長押し）で加速</div>
 
       <div class="gameover" id="gameOver">
         <div class="go-card">
@@ -519,9 +519,9 @@ const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matc
     "tornadoMulCurve":"exp","tornadoLiftCurve":"linear","frontWaveCurve":"linear",
     "frontIntervalCurve":"exp","frontChaosCurve":"linear","thrust":10,"repel":2,
     "waterForce":4,"drag":4,"bounce":5,"torque":5,"viscosity":500,"hRatio":2,
-    "stiffness":1000,"buoyancy":4,"maxGap":16,"startGap":16,"renderR":1,
+    "stiffness":1000,"buoyancy":4,"maxGap":20,"startGap":20,"renderR":1,
     "diffMaxDist":1000,"roughness":0,"roughnessMax":4,"tornadoMul":1,
-    "tornadoMulMax":1.5,"tornadoLift":0,"tornadoLiftMax":3,"frontWave":0,
+    "tornadoMulMax":2,"tornadoLift":0,"tornadoLiftMax":3,"frontWave":0,
     "frontWaveMax":8,"frontInterval":6,"frontIntervalMax":4,"frontChaos":0,
     "frontChaosMax":1,"capsizeContact":10}
    Difficulty is distance-based: the level rises every 100 m
@@ -543,10 +543,10 @@ const DEFAULTS = {
   thrust: 10, repel: 2, waterForce: 4,
   drag: 4, bounce: 5, torque: 5,
   viscosity: 500, hRatio: 2, stiffness: 1000,
-  buoyancy: 4, renderR: 1, maxGap: 16, startGap: 16,
+  buoyancy: 4, renderR: 1, maxGap: 20, startGap: 20,
   diffMaxDist: 1000,
   roughness: 0, roughnessMax: 4, roughnessCurve: 'log',
-  tornadoMul: 1, tornadoMulMax: 1.5, tornadoMulCurve: 'exp',
+  tornadoMul: 1, tornadoMulMax: 2, tornadoMulCurve: 'exp',
   tornadoLift: 0, tornadoLiftMax: 3, tornadoLiftCurve: 'linear',
   frontWave: 0, frontWaveMax: 8, frontWaveCurve: 'linear',
   frontInterval: 6, frontIntervalMax: 4, frontIntervalCurve: 'exp',
@@ -572,12 +572,24 @@ function effParam(initial, max, curveKey) {
 }
 function effRoughness() { return effParam(S.roughness, S.roughnessMax, 'roughnessCurve'); }
 function effTornadoMul() { return effParam(S.tornadoMul, S.tornadoMulMax, 'tornadoMulCurve'); }
+/* Distance-proportional tornado speed multiplier: 1x at gap 0 m,
+   1.5x at 10 m, 2x at 20 m, capped at 2x beyond 20 m (and 1x if
+   the tornado is somehow ahead of the ship). This replaces the old
+   near-gap easing and the rubber-band catch-up, so the two never
+   stack; the hard position cap below still applies. */
+function tornadoGapMul(gap) { return 1 + clamp(gap, 0, 20) / 20; }
 function effTornadoLift() { return effParam(S.tornadoLift, S.tornadoLiftMax, 'tornadoLiftCurve'); }
 function effFrontStrength() { return effParam(S.frontWave, S.frontWaveMax, 'frontWaveCurve'); }
 function effFrontInterval() { return effParam(S.frontInterval, S.frontIntervalMax, 'frontIntervalCurve'); }
 function effFrontChaos() { return effParam(S.frontChaos, S.frontChaosMax, 'frontChaosCurve'); }
 const PRESETS = { low: { dx: 0.45 }, std: { dx: 0.34 }, high: { dx: 0.26 } };
 const DOMAIN_W = 52, DEPTH = 4.9, RHO0 = 1000, GRAV = 9.81;
+/* Ship-only terminal fall speed (m/s): each point mass's gravity
+   fades linearly to zero as its own downward speed approaches this,
+   so a fast-falling bow is no longer slammed down ever harder.
+   Rising points feel full gravity; buoyancy and the SPH particles'
+   gravity are unchanged. */
+const FALL_TERMINAL = 14;
 const DT = 1 / 180;
 const SHIP_L = 3.2, SHIP_M = 90, HULL_R = 0.34;
 
@@ -1015,7 +1027,16 @@ function stepPhysics(dt) {
     /* wave heave coupling: bulk water moving up/down under each point
        throws that end of the hull around (differential = torque) */
     const heaveKick = S.bounce * frac * 0.85 * clamp(Math.abs(pvx) / 7, 0.2, 1) * clamp(sampleOut.fvy, -1.2, 2.0);
-    let fx = dragFx + airFx, fy = -GRAV + buoyFy + dragFy + planing + heaveKick;
+    /* Free-fall gravity fades linearly with this point's own fall
+       speed, reaching zero at FALL_TERMINAL: g_eff = GRAV *
+       max(0, 1 - fallSpeed / FALL_TERMINAL). Per-point, so the
+       faster-falling end (usually the bow, while the stern is still
+       buoyed up) is pulled down less and the slam-down rotation is
+       softened. Only the gravity term changes -- buoyancy above
+       still uses full GRAV, so in water a fast sink is braked by
+       buoyancy/drag as before, just no longer accelerated as hard. */
+    const gEff = GRAV * Math.max(0, 1 - Math.max(0, -pvy) / FALL_TERMINAL);
+    let fx = dragFx + airFx, fy = -gEff + buoyFy + dragFy + planing + heaveKick;
     /* Depth-based recovery failsafe, independent of particle contact:
        a ship slammed through the particle layer (or below the seabed)
        samples zero density, so ordinary buoyancy vanishes and it would
@@ -1266,14 +1287,7 @@ function stepPhysics(dt) {
       milestoneNext += 100;
     }
     const gap = shipCenterX() - tornadoX;
-    let tSpeed = 3.0 * effTornadoMul();
-    if (gap < 6) tSpeed *= 0.92;
-    /* rubber band: however fast the ship runs, the tornado never
-       falls more than ~S.maxGap behind -- it accelerates to match
-       the ship plus a catch-up term, with a hard cap as backstop */
-    if (gap > S.maxGap) {
-      tSpeed = Math.max(tSpeed, shipSpeed() + (gap - S.maxGap) * 0.9 + 0.6);
-    }
+    const tSpeed = 3.0 * effTornadoMul() * tornadoGapMul(gap);
     tornadoX += tSpeed * dt;
     const hardCapX = shipCenterX() - (S.maxGap + 3);
     if (tornadoX < hardCapX) tornadoX = hardCapX;
@@ -1343,8 +1357,9 @@ function endRun(reason) {
     /* Capture is already decided above; from here the ship is simply
        shown being wound up the funnel, tumbling, and flung off the
        top-left of the screen. The game-over card waits until the
-       ship has essentially left the frame (R still restarts at once,
-       and the card button works as soon as it appears). Capsize
+       ship has essentially left the frame (any fresh press returns
+       to the ready screen at once, R restarts straight into a run).
+       Capsize
        keeps the old behaviour and timing. */
     blowActive = true; blowDone = false; blowT = 0;
     blowDur = reducedMotion ? 1.5 : 2.0;
@@ -2510,7 +2525,7 @@ function setHint(text, warn) {
 }
 function updateHint() {
   if (paused) { setHint('一時停止中 — 画面を押して再開'); return; }
-  if (state === 'ready') { setHint('画面を長押し（またはスペース）で加速'); return; }
+  if (state === 'ready') { setHint('画面を長押し（またはキー長押し）で加速'); return; }
   if (state === 'over') { setHint('航海終了 — もう一度挑戦しよう'); return; }
   const gap = shipCenterX() - tornadoX;
   if (isInverted()) setHint(hullInContact() ? '転覆姿勢で着水！' : '転覆姿勢 — 着水前に姿勢を戻せ！', true);
@@ -2591,17 +2606,27 @@ function updateHud(dt) {
    ready screen, and — while paused with the 止める button — resumes
    the run from where it stopped; in both cases the game moves at
    the moment the press goes down and that same held press keeps
-   thrusting, no re-press needed. After game over a press anywhere
-   does nothing: only the もう一度 button returns to the ready
-   screen. Callers filter out presses that belong to UI (mute /
-   pause / settings / restart buttons, the open settings panel, the
-   owner's unlock gestures) so those never start or resume the game
-   by accident. */
+   thrusting, no re-press needed. After game over, a fresh press
+   anywhere (any mouse button, touch, or thrust key) returns to the
+   ready screen — but that same held press does not then start the
+   run; starting takes another fresh press. Callers filter out
+   presses that belong to UI (mute / pause / settings buttons, the
+   open settings panel, the owner's unlock gestures) so those keep
+   their own jobs and never start, resume or leave game over by
+   accident. The もう一度 button also returns to the ready screen,
+   as before. */
 function panelOpen() { return $('panel').classList.contains('open'); }
 function pressStart(source) {
   initAudio();
-  if (state === 'over') return; /* only the restart button leaves game over */
   if (panelOpen() && (paused || state !== 'run')) return;
+  if (state === 'over') {
+    /* Return to the ready screen only: the press source is NOT
+       added, so holding this press down cannot start the run —
+       a fresh press on the ready screen does that (and thrusts). */
+    restart();
+    updateHint();
+    return;
+  }
   if (paused) togglePause(); /* resume; clears held inputs, so add ours after */
   if (state === 'ready') {
     state = 'run';
@@ -2658,26 +2683,51 @@ function inUnlockCorner(e) {
 }
 /* Press anywhere on the stage — canvas or HUD — and the game
    starts from the ready screen, or resumes if it is paused, on the
-   way down and thrusts while held. Presses that belong to UI
-   controls are left to those controls: every button (including
-   もう一度, whose click alone leaves game over) and anything inside
-   the settings panel. While the panel is open a press elsewhere
-   does not start or resume the game either, and after game over a
-   press anywhere but the restart button does nothing. */
+   way down and thrusts while held; after game over the same press
+   returns to the ready screen (without starting the run). Any
+   mouse button counts (left, middle and right alike; the context
+   menu and middle-click autoscroll are suppressed on the stage),
+   as does touch. Presses that belong to UI controls are left to
+   those controls: the mute / pause / settings buttons and
+   anything inside the settings panel (while the panel is open a
+   press elsewhere does not start, resume or leave game over
+   either). The もう一度 button is the one exception after game
+   over: its ordinary click returns to the ready screen, and a
+   middle/right press on it — which produces no click — returns
+   too, like a press anywhere else. Each mouse button is its own
+   press source (they share a pointerId), so releasing one button
+   does not cancel thrust from another still held. */
 $('stage').addEventListener('pointerdown', e => {
-  if (e.button !== 0) return; /* right/middle click is not a press */
+  if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
   const t = e.target;
   if (t.closest && t.closest('#panel, input, textarea, select, a, label')) return;
-  if (t.closest && t.closest('button')) return;
+  if (t.closest && t.closest('button')) {
+    if (state === 'over' && e.button !== 0 && t.closest('#btnRestart')) {
+      e.preventDefault();
+      pressStart('pointer:' + e.pointerId + ':' + e.button);
+    }
+    return;
+  }
   if (panelOpen() && (paused || state !== 'run')) return;
   /* a 2 s long press in the top-right corner while stopped is the
-     owner's unlock gesture; don't start/resume while it is held
-     there (during play the corner accelerates like anywhere) */
-  if (unlockGestureAllowed() && inUnlockCorner(e)) return;
+     owner's unlock gesture; don't start/resume/leave game over
+     while it is held there (during play the corner accelerates
+     like anywhere, and a middle/right press there is an ordinary
+     press, not the gesture) */
+  if (e.button === 0 && unlockGestureAllowed() && inUnlockCorner(e)) return;
   e.preventDefault();
-  if (state === 'over') return; /* only the もう一度 button returns */
   try { $('stage').setPointerCapture(e.pointerId); } catch (err) { /* capture is best-effort */ }
-  pressStart('pointer:' + e.pointerId);
+  pressStart('pointer:' + e.pointerId + ':' + e.button);
+});
+/* Middle-click autoscroll and right-click drag defaults live on
+   mousedown, not pointerdown: suppress them on the stage (the
+   context menu itself is suppressed below). The settings panel
+   keeps its ordinary mouse behaviour. */
+$('stage').addEventListener('mousedown', e => {
+  if (e.button !== 1 && e.button !== 2) return;
+  const t = e.target;
+  if (t.closest && t.closest('#panel, input, textarea, select')) return;
+  e.preventDefault();
 });
 /* Long-press unlock for touch devices (top-right corner, 2 s, only
    while stopped). The click that follows the release is swallowed
@@ -2685,7 +2735,7 @@ $('stage').addEventListener('pointerdown', e => {
    also trigger them. */
 let cornerPointer = null, cornerX = 0, cornerY = 0, swallowClick = false;
 $('stage').addEventListener('pointerdown', e => {
-  if (!unlockGestureAllowed() || !inUnlockCorner(e)) return;
+  if (e.button !== 0 || !unlockGestureAllowed() || !inUnlockCorner(e)) return;
   cornerPointer = e.pointerId; cornerX = e.clientX; cornerY = e.clientY;
   armUnlockHold(() => cornerPointer === e.pointerId, () => { swallowClick = true; });
 }, true);
@@ -2706,13 +2756,38 @@ $('stage').addEventListener('click', e => {
   swallowClick = false;
   e.preventDefault(); e.stopPropagation();
 }, true);
-window.addEventListener('pointerup', e => pressEnd('pointer:' + e.pointerId));
-window.addEventListener('pointercancel', e => pressEnd('pointer:' + e.pointerId));
+window.addEventListener('pointerup', e => pressEnd('pointer:' + e.pointerId + ':' + e.button));
+window.addEventListener('pointercancel', e => {
+  /* a cancel may not say which button it was: drop every press
+     source belonging to this pointer */
+  const prefix = 'pointer:' + e.pointerId + ':';
+  for (const s of Array.from(pressSources)) if (s.startsWith(prefix)) pressSources.delete(s);
+  syncPressing();
+  updateHint();
+});
 $('stage').addEventListener('contextmenu', e => e.preventDefault());
 let sKeyHeld = false;
 function isTypingTarget(t) {
   return !!(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' ||
     t.tagName === 'SELECT' || t.isContentEditable));
+}
+/* Ordinary keys all thrust while held — Space, Enter, arrows,
+   letters, digits, punctuation, Shift — during play, and on the
+   ready screen or while paused they start/resume on the way down
+   and keep thrusting, exactly like a screen press. The exceptions
+   keep their existing jobs and never thrust: S (owner unlock
+   hold), M (mute), P (pause), R (explicit restart). Modifier-only
+   keys (Ctrl/Alt/Meta), Tab, Escape and the function keys are left
+   to the browser/OS, as is any Ctrl/Alt/Meta combination. After
+   game over any of these thrust keys returns to the ready screen
+   (the held key does not then start the run; Space/Enter on a
+   focused UI button still operates that button instead). */
+function isThrustKey(code) {
+  if (code === 'KeyS' || code === 'KeyM' || code === 'KeyP' || code === 'KeyR') return false;
+  return code === 'Space' || code === 'Enter' || code === 'NumpadEnter' ||
+    code === 'ShiftLeft' || code === 'ShiftRight' ||
+    code.startsWith('Arrow') ||
+    /^(Key[A-Z]|Digit[0-9]|Numpad[0-9]|Numpad(Add|Subtract|Multiply|Divide|Decimal|Equal)|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Comma|Period|Slash|Backquote|IntlBackslash|IntlRo|IntlYen|Backspace|Delete|Insert|Home|End|PageUp|PageDown)$/.test(code);
 }
 window.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return; /* browser/OS shortcuts */
@@ -2728,8 +2803,13 @@ window.addEventListener('keydown', e => {
     }
     return;
   }
-  if (typing || e.repeat) {
-    if (e.code === 'Space' && !typing) e.preventDefault();
+  if (typing) return; /* settings panel inputs keep their keys */
+  const btn = e.target && e.target.closest ? e.target.closest('button') : null;
+  const buttonKey = btn && (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter');
+  if (e.repeat) {
+    /* a held thrust key is already counted; just keep its repeats
+       from scrolling the page or triggering quick-find */
+    if (isThrustKey(e.code) && !buttonKey) e.preventDefault();
     return;
   }
   if (e.code === 'KeyM') { toggleMute(); return; }
@@ -2742,23 +2822,11 @@ window.addEventListener('keydown', e => {
     pressStart('key:KeyR');
     return;
   }
-  /* Space / → thrust during play. On the ready screen, or while
-     paused, any ordinary key — Space, Enter, arrows, letters,
-     digits — starts/resumes on the way down and thrusts for as
-     long as it stays held, exactly like a screen press. After game
-     over no key restarts the game (Space/Enter on the focused
-     もう一度 button still operates that button, below). */
-  const thrustKey = e.code === 'Space' || e.code === 'ArrowRight';
-  const startKey = thrustKey || ((state === 'ready' || (paused && state === 'run')) &&
-    /^(Key[A-Z]|Digit[0-9]|Numpad[0-9]|Enter|NumpadEnter|Arrow(Up|Down|Left))$/.test(e.code));
-  if (!startKey) return;
-  const btn = e.target && e.target.closest ? e.target.closest('button') : null;
-  if (btn && (e.code === 'Space' || e.code === 'Enter')) {
-    return; /* Space/Enter on a focused UI button operates that button */
-  }
+  if (!isThrustKey(e.code)) return;
+  if (buttonKey) return; /* Space/Enter on a focused UI button operates that button */
   if (panelOpen() && (paused || state !== 'run')) return;
-  if (thrustKey || e.code === 'Enter' || e.code.startsWith('Arrow')) e.preventDefault();
-  pressStart('key:' + e.code); /* no-op after game over */
+  e.preventDefault();
+  pressStart('key:' + e.code); /* after game over: back to the ready screen */
 });
 window.addEventListener('keyup', e => {
   pressEnd('key:' + e.code);
@@ -2816,9 +2884,9 @@ function togglePause(force) {
 $('btnMute').addEventListener('click', e => { initAudio(); toggleMute(); e.currentTarget.blur(); });
 $('btnPause').addEventListener('click', e => { togglePause(); e.currentTarget.blur(); });
 $('btnRestart').addEventListener('click', e => {
-  /* The only way out of game over: rebuild the sea and return to
-     the ready screen (unpausing too, if paused). The next press
-     anywhere starts the run and thrusts while held. */
+  /* Rebuild the sea and return to the ready screen (unpausing too,
+     if paused), like any other press after game over. The next
+     press anywhere starts the run and thrusts while held. */
   if (state !== 'over') return;
   restart();
   e.currentTarget.blur();
@@ -3108,6 +3176,7 @@ window.__voyage = {
   get paused() { return paused; },
   get distance() { return distance; },
   get gap() { return shipCenterX() - tornadoX; },
+  tornadoGapMul,
   get angleDeg() { return ship.angle * 180 / Math.PI; },
   get speed() { return shipSpeed(); },
   get particles() { return Nfluid; },
