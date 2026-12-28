@@ -57,7 +57,10 @@
   .gap-fill { height: 100%; width: 80%; border-radius: 99px; background: linear-gradient(90deg, #ffb35c, #ffe3ae); transition: width .18s linear; }
   .gap-fill.danger { background: linear-gradient(90deg, #ff5d4d, #ffb35c); }
 
-  .hud-tr { top: 14px; right: 14px; display: flex; gap: 8px; pointer-events: none; }
+  /* above the game-over overlay (z 8) so mute / pause / settings stay
+     operable while the card is shown; the settings panel (z 9, later
+     in DOM) still covers them while open */
+  .hud-tr { top: 14px; right: 14px; display: flex; gap: 8px; pointer-events: none; z-index: 9; }
   .icon-btn {
     pointer-events: auto;
     min-width: 44px; height: 44px; padding: 0 14px;
@@ -180,7 +183,6 @@
   }
   .btn-primary:hover { filter: brightness(1.06); }
   .btn-primary:active { transform: translateY(1px); }
-  .go-note { margin-top: 12px; font-size: 12.5px; color: #8fb4c6; }
 
   /* ---------- settings panel ---------- */
   .panel {
@@ -309,7 +311,6 @@
           <div class="go-dist"><span id="goDist">0</span><small> m</small></div>
           <div class="go-best" id="goBest">ベスト 0 m</div>
           <button class="btn-primary" id="btnRestart">もう一度航海する</button>
-          <div class="go-note">押し続けると速度が乗って跳ねます。空中で回っても、着水までに姿勢が戻ればセーフ。逆さまのまま着水すると転覆です。</div>
         </div>
       </div>
 
@@ -498,7 +499,7 @@ const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matc
     "waterForce":4,"drag":4,"bounce":5,"torque":5,"viscosity":500,"hRatio":2,
     "stiffness":1000,"buoyancy":4,"maxGap":16,"startGap":16,"renderR":1,
     "diffMaxDist":1000,"roughness":0,"roughnessMax":4,"tornadoMul":1,
-    "tornadoMulMax":2,"tornadoLift":0,"tornadoLiftMax":4,"frontWave":0,
+    "tornadoMulMax":1.5,"tornadoLift":0,"tornadoLiftMax":3,"frontWave":0,
     "frontWaveMax":8,"frontInterval":6,"frontIntervalMax":4,"frontChaos":0,
     "frontChaosMax":1,"capsizeContact":10}
    Difficulty is distance-based: the level rises every 100 m
@@ -606,6 +607,16 @@ function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
 /* game state */
 let state = 'ready'; /* ready | run | over */
 let paused = false, pressing = false;
+/* Inputs currently held down (pointer ids / key codes). `pressing`
+   is derived from this set, so releasing one input does not cancel
+   thrust from another still held. The set is cleared whenever the
+   run ends, pauses or is rebuilt, so a hold that started before
+   game over or a pause never carries thrust across it by itself:
+   resuming from a pause (or starting from the ready screen) takes
+   a fresh press, which then thrusts for as long as it stays held. */
+const pressSources = new Set();
+function syncPressing() { pressing = pressSources.size > 0; }
+function clearPressSources() { pressSources.clear(); syncPressing(); }
 /* Public mode hides the settings button so shared-link players cannot
    change parameters. The owner can reveal it for this session only,
    and only while the screen is stopped (before the start, paused, or
@@ -682,7 +693,7 @@ function initSim() {
   blowActive = false; blowT = 0; blowDone = false;
   hullContact = 0; hullContactEma = 0; recoveryActive = false;
   frontWaves.length = 0; frontWaveTimer = 2.4;
-  state = 'ready'; pressing = false;
+  state = 'ready'; clearPressSources();
   camX = shipCenterX() + 3.2;
   spray.length = 0; wake.length = 0;
   $('gameOver').classList.remove('show');
@@ -1306,7 +1317,7 @@ function recycleShift(shift) {
 }
 function endRun(reason) {
   if (state !== 'run') return;
-  state = 'over'; overReason = reason; overTimer = 0.95; pressing = false;
+  state = 'over'; overReason = reason; overTimer = 0.95; clearPressSources();
   if (reason === '竜巻に呑まれた') {
     /* Capture is already decided above; from here the ship is simply
        shown being wound up the funnel, tumbling, and flung off the
@@ -2317,7 +2328,7 @@ function setHint(text, warn) {
   hintEl.classList.toggle('warn', !!warn);
 }
 function updateHint() {
-  if (paused) { setHint('一時停止中 — 「再開」で続きへ'); return; }
+  if (paused) { setHint('一時停止中 — 画面を押して再開'); return; }
   if (state === 'ready') { setHint('画面を長押し（またはスペース）で加速'); return; }
   if (state === 'over') { setHint('航海終了 — もう一度挑戦しよう'); return; }
   const gap = shipCenterX() - tornadoX;
@@ -2384,18 +2395,39 @@ function updateHud(dt) {
   updateHint();
 }
 
-/* ================= input ================= */
-function pressStart() {
+/* ================= input =================
+   A fresh press anywhere on the screen starts the game from the
+   ready screen, and — while paused with the 止める button — resumes
+   the run from where it stopped; in both cases the game moves at
+   the moment the press goes down and that same held press keeps
+   thrusting, no re-press needed. After game over a press anywhere
+   does nothing: only the もう一度 button returns to the ready
+   screen. Callers filter out presses that belong to UI (mute /
+   pause / settings / restart buttons, the open settings panel, the
+   owner's unlock gestures) so those never start or resume the game
+   by accident. */
+function panelOpen() { return $('panel').classList.contains('open'); }
+function pressStart(source) {
   initAudio();
-  if (paused) return;
+  if (state === 'over') return; /* only the restart button leaves game over */
+  if (panelOpen() && (paused || state !== 'run')) return;
+  if (paused) togglePause(); /* resume; clears held inputs, so add ours after */
   if (state === 'ready') {
     state = 'run';
     $('readyTitle').classList.add('hidden');
   }
-  if (state === 'run') pressing = true;
+  if (state === 'run') {
+    pressSources.add(source || 'press');
+    syncPressing();
+  }
   updateHint();
 }
-function pressEnd() { pressing = false; updateHint(); }
+function pressEnd(source) {
+  if (source == null) pressSources.clear();
+  else pressSources.delete(source);
+  syncPressing();
+  updateHint();
+}
 function setSettingsUnlocked(v) {
   settingsUnlocked = v;
   $('stage').classList.toggle('settings-unlocked', v);
@@ -2433,13 +2465,28 @@ function inUnlockCorner(e) {
   const r = $('stage').getBoundingClientRect();
   return e.clientX >= r.right - 76 && e.clientY <= r.top + 76;
 }
-canvas.addEventListener('pointerdown', e => {
-  e.preventDefault();
+/* Press anywhere on the stage — canvas or HUD — and the game
+   starts from the ready screen, or resumes if it is paused, on the
+   way down and thrusts while held. Presses that belong to UI
+   controls are left to those controls: every button (including
+   もう一度, whose click alone leaves game over) and anything inside
+   the settings panel. While the panel is open a press elsewhere
+   does not start or resume the game either, and after game over a
+   press anywhere but the restart button does nothing. */
+$('stage').addEventListener('pointerdown', e => {
+  if (e.button !== 0) return; /* right/middle click is not a press */
+  const t = e.target;
+  if (t.closest && t.closest('#panel, input, textarea, select, a, label')) return;
+  if (t.closest && t.closest('button')) return;
+  if (panelOpen() && (paused || state !== 'run')) return;
   /* a 2 s long press in the top-right corner while stopped is the
-     owner's unlock gesture; don't start accelerating while it is
-     held there (during play the corner accelerates like anywhere) */
+     owner's unlock gesture; don't start/resume while it is held
+     there (during play the corner accelerates like anywhere) */
   if (unlockGestureAllowed() && inUnlockCorner(e)) return;
-  canvas.setPointerCapture(e.pointerId); pressStart();
+  e.preventDefault();
+  if (state === 'over') return; /* only the もう一度 button returns */
+  try { $('stage').setPointerCapture(e.pointerId); } catch (err) { /* capture is best-effort */ }
+  pressStart('pointer:' + e.pointerId);
 });
 /* Long-press unlock for touch devices (top-right corner, 2 s, only
    while stopped). The click that follows the release is swallowed
@@ -2468,39 +2515,67 @@ $('stage').addEventListener('click', e => {
   swallowClick = false;
   e.preventDefault(); e.stopPropagation();
 }, true);
-canvas.addEventListener('pointerup', pressEnd);
-canvas.addEventListener('pointercancel', pressEnd);
-canvas.addEventListener('contextmenu', e => e.preventDefault());
+window.addEventListener('pointerup', e => pressEnd('pointer:' + e.pointerId));
+window.addEventListener('pointercancel', e => pressEnd('pointer:' + e.pointerId));
+$('stage').addEventListener('contextmenu', e => e.preventDefault());
 let sKeyHeld = false;
+function isTypingTarget(t) {
+  return !!(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' ||
+    t.tagName === 'SELECT' || t.isContentEditable));
+}
 window.addEventListener('keydown', e => {
-  if (e.code === 'Space' || e.code === 'ArrowRight') {
-    e.preventDefault();
-    if (!e.repeat) {
-      if (state === 'over' && $('gameOver').classList.contains('show')) restart();
-      else pressStart();
-    }
-  } else if (e.code === 'KeyR') restart();
-  else if (e.code === 'KeyM') toggleMute();
-  else if (e.code === 'KeyP') togglePause();
-  else if (e.code === 'KeyS' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+  if (e.ctrlKey || e.metaKey || e.altKey) return; /* browser/OS shortcuts */
+  const typing = isTypingTarget(e.target);
+  if (e.code === 'KeyS') {
     /* owner unlock for the hidden settings button (not shown on
        screen): S must be held for a full 2 s while the screen is
        stopped — a short press, or pressing it during play, does
-       nothing. Ignore it while typing in a settings field. */
-    const t = e.target;
-    if (!(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) &&
-        unlockGestureAllowed()) {
+       nothing, and S never restarts the game. */
+    if (!e.repeat && !typing && unlockGestureAllowed()) {
       sKeyHeld = true;
       armUnlockHold(() => sKeyHeld);
     }
+    return;
   }
+  if (typing || e.repeat) {
+    if (e.code === 'Space' && !typing) e.preventDefault();
+    return;
+  }
+  if (e.code === 'KeyM') { toggleMute(); return; }
+  if (e.code === 'KeyP') { togglePause(); return; }
+  if (e.code === 'KeyR') {
+    /* explicit restart: rebuild now and thrust while R stays held */
+    if (panelOpen()) return;
+    if (paused) togglePause();
+    initSim();
+    pressStart('key:KeyR');
+    return;
+  }
+  /* Space / → thrust during play. On the ready screen, or while
+     paused, any ordinary key — Space, Enter, arrows, letters,
+     digits — starts/resumes on the way down and thrusts for as
+     long as it stays held, exactly like a screen press. After game
+     over no key restarts the game (Space/Enter on the focused
+     もう一度 button still operates that button, below). */
+  const thrustKey = e.code === 'Space' || e.code === 'ArrowRight';
+  const startKey = thrustKey || ((state === 'ready' || (paused && state === 'run')) &&
+    /^(Key[A-Z]|Digit[0-9]|Numpad[0-9]|Enter|NumpadEnter|Arrow(Up|Down|Left))$/.test(e.code));
+  if (!startKey) return;
+  const btn = e.target && e.target.closest ? e.target.closest('button') : null;
+  if (btn && (e.code === 'Space' || e.code === 'Enter')) {
+    return; /* Space/Enter on a focused UI button operates that button */
+  }
+  if (panelOpen() && (paused || state !== 'run')) return;
+  if (thrustKey || e.code === 'Enter' || e.code.startsWith('Arrow')) e.preventDefault();
+  pressStart('key:' + e.code); /* no-op after game over */
 });
 window.addEventListener('keyup', e => {
-  if (e.code === 'Space' || e.code === 'ArrowRight') pressEnd();
-  else if (e.code === 'KeyS') { sKeyHeld = false; cancelUnlockHold(); }
+  pressEnd('key:' + e.code);
+  if (e.code === 'KeyS') { sKeyHeld = false; cancelUnlockHold(); }
 });
 window.addEventListener('blur', () => {
   /* a keyup/pointerup may never arrive after focus loss */
+  clearPressSources();
   sKeyHeld = false;
   cornerPointer = null;
   cancelUnlockHold();
@@ -2521,22 +2596,33 @@ function toggleMute() {
 function togglePause(force) {
   paused = force === true ? true : !paused;
   $('btnPause').textContent = paused ? '再開' : '止める';
-  pressing = false;
+  clearPressSources();
   updateHint();
 }
-$('btnMute').addEventListener('click', () => { initAudio(); toggleMute(); });
-$('btnPause').addEventListener('click', () => togglePause());
-$('btnRestart').addEventListener('click', restart);
+/* UI buttons blur after use so a following Space press thrusts /
+   starts instead of re-triggering the focused button. */
+$('btnMute').addEventListener('click', e => { initAudio(); toggleMute(); e.currentTarget.blur(); });
+$('btnPause').addEventListener('click', e => { togglePause(); e.currentTarget.blur(); });
+$('btnRestart').addEventListener('click', e => {
+  /* The only way out of game over: rebuild the sea and return to
+     the ready screen (unpausing too, if paused). The next press
+     anywhere starts the run and thrusts while held. */
+  if (state !== 'over') return;
+  restart();
+  e.currentTarget.blur();
+});
 $('btnReset').addEventListener('click', restart);
-$('btnSettings').addEventListener('click', () => {
+$('btnSettings').addEventListener('click', e => {
   /* in public mode the panel only opens after the owner unlock */
   if (S.display === 'public' && !settingsUnlocked) return;
   $('panel').inert = false;
   $('panel').classList.add('open');
+  e.currentTarget.blur();
 });
-$('btnClosePanel').addEventListener('click', () => {
+$('btnClosePanel').addEventListener('click', e => {
   $('panel').classList.remove('open');
   $('panel').inert = true;
+  e.currentTarget.blur();
 });
 
 /* ================= settings wiring ================= */
@@ -2809,6 +2895,8 @@ requestAnimationFrame(frame);
 /* debug/verification hook (not part of the UI) */
 window.__voyage = {
   get state() { return state; },
+  get pressing() { return pressing; },
+  get paused() { return paused; },
   get distance() { return distance; },
   get gap() { return shipCenterX() - tornadoX; },
   get angleDeg() { return ship.angle * 180 / Math.PI; },
@@ -2863,7 +2951,7 @@ window.__voyage = {
     if (o.run) { state = 'run'; $('readyTitle').classList.add('hidden'); }
   },
   applySettings,
-  press(v) { if (v) pressStart(); else pressEnd(); },
+  press(v) { if (v) pressStart('debug'); else pressEnd('debug'); },
   restart,
 };
 </script>
