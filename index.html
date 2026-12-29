@@ -51,15 +51,8 @@
   }
   .dist-value small { font-size: .42em; font-weight: 700; color: #bfe0ee; margin-left: 2px; }
   .hud-sub { font-size: 13px; color: #c4dde9; text-shadow: 0 1px 8px rgba(0,0,0,.6); font-variant-numeric: tabular-nums; }
-  .gap-meter { margin-top: 10px; width: min(230px, 44vw); }
-  .gap-meter .gap-label { font-size: 12px; color: #ffd9a8; text-shadow: 0 1px 8px rgba(0,0,0,.7); font-variant-numeric: tabular-nums; }
-  .gap-bar { margin-top: 4px; height: 7px; border-radius: 99px; background: rgba(255,255,255,.16); overflow: hidden; }
-  .gap-fill { height: 100%; width: 80%; border-radius: 99px; background: linear-gradient(90deg, #ffb35c, #ffe3ae); transition: width .18s linear; }
-  .gap-fill.danger { background: linear-gradient(90deg, #ff5d4d, #ffb35c); }
-
-  /* above the game-over overlay (z 8) so mute / pause / settings stay
-     operable while the card is shown; the settings panel (z 9, later
-     in DOM) still covers them while open */
+  /* above the game-over overlay (z 8) so mute / pause stay
+     operable while the card is shown */
   .hud-tr { top: 14px; right: 14px; display: flex; gap: 8px; pointer-events: none; z-index: 9; }
   .icon-btn {
     pointer-events: auto;
@@ -72,47 +65,6 @@
   .icon-btn:hover { background: rgba(14,44,66,.78); }
   .icon-btn:active { transform: translateY(1px); }
 
-  .stats-chip {
-    position: absolute; left: 14px; bottom: 14px; z-index: 5; pointer-events: none;
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 11.5px; line-height: 1.55; color: #a9d3e4;
-    background: rgba(4,18,30,.58); border: 1px solid rgba(160,205,225,.2);
-    border-radius: 10px; padding: 7px 10px;
-    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
-    font-variant-numeric: tabular-nums;
-  }
-  .stats-chip b { color: #eaf7fd; font-weight: 700; }
-
-  .hint {
-    position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
-    z-index: 5; pointer-events: none; text-align: center;
-    max-width: min(92vw, 560px);
-    background: rgba(4,18,30,.55); border: 1px solid rgba(190,225,240,.22);
-    color: #eaf6fb; border-radius: 99px; padding: 9px 18px;
-    font-size: clamp(13px, 2.6vw, 15.5px); font-weight: 700;
-    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
-    text-shadow: 0 1px 6px rgba(0,0,0,.5);
-    transition: opacity .25s;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  .hint.warn { color: #ffd9a8; border-color: rgba(255,190,120,.45); }
-  @media (max-width: 720px) {
-    .gap-meter { width: min(118px, 32vw); }
-    .hud-sub { font-size: 12px; }
-    .hint { bottom: 76px; }
-    .stats-chip { bottom: 12px; font-size: 10.5px; }
-  }
-
-  .capsize-warn {
-    position: absolute; top: 25%; left: 50%; transform: translateX(-50%);
-    z-index: 6; pointer-events: none; opacity: 0; transition: opacity .15s;
-    max-width: 92vw; text-align: center; white-space: nowrap;
-    background: rgba(64,14,8,.72); border: 1px solid rgba(255,140,110,.65);
-    color: #ffe2d6; border-radius: 99px; padding: 9px 18px;
-    font-size: clamp(13px, 3vw, 16px); font-weight: 800; letter-spacing: .04em;
-    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
-  }
-  .capsize-warn.show { opacity: 1; }
   .milestone {
     position: absolute; top: 18%; left: 50%; transform: translate(-50%, 0);
     z-index: 6; pointer-events: none; opacity: 0;
@@ -130,8 +82,7 @@
   @media (prefers-reduced-motion: reduce) {
     .milestone.show { animation-duration: .01s; }
   }
-  /* paused: blinking resume prompt in the centre of the screen
-     (shown in every display mode, public included) */
+  /* paused: blinking resume prompt in the centre of the screen */
   .pause-resume {
     position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
     z-index: 7; pointer-events: none; display: none;
@@ -166,19 +117,6 @@
     text-shadow: 0 1px 10px rgba(0,0,0,.7);
   }
   .ready-title.hidden { opacity: 0; }
-
-  /* public mode: keep the screen to distance / best only (no speed
-     readout; the flag's streaming shows the speed instead)
-     (including no capsize warning bubble in the centre) */
-  .stage.public-mode .hud-speed,
-  .stage.public-mode .hud-diff,
-  .stage.public-mode .gap-meter,
-  .stage.public-mode .stats-chip,
-  .stage.public-mode .capsize-warn,
-  .stage.public-mode .hint { display: none !important; }
-  /* public mode: the settings button is hidden (and the panel cannot
-     be opened) unless the owner has unlocked it for this session */
-  .stage.public-mode:not(.settings-unlocked) #btnSettings { display: none !important; }
 
   /* ---------- game over ---------- */
   .gameover {
@@ -215,98 +153,12 @@
   .btn-primary.locked:hover { filter: saturate(.55); }
   .btn-primary.locked:active { transform: none; }
 
-  /* ---------- settings panel ---------- */
-  .panel {
-    position: absolute; top: 0; right: 0; bottom: 0; z-index: 9;
-    width: min(340px, 92vw);
-    background: rgba(6,22,36,.94);
-    border-left: 1px solid rgba(180,220,238,.25);
-    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-    transform: translateX(105%); transition: transform .3s ease;
-    overflow-y: auto; overscroll-behavior: contain;
-    padding: 18px 18px calc(22px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
-  }
-  .panel.open { transform: translateX(0); }
-  .panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
-  .panel-head h2 { margin: 0; font-size: 17px; letter-spacing: .1em; }
-  .panel h3 { margin: 20px 0 8px; font-size: 12.5px; letter-spacing: .14em; color: #9fc6d8; font-weight: 700; }
-  .seg { display: flex; background: rgba(255,255,255,.07); border-radius: 12px; padding: 4px; gap: 4px; }
-  .seg button {
-    flex: 1; border: none; border-radius: 9px; background: transparent;
-    color: #b9d6e4; font-weight: 700; font-size: 14px; padding: 6px 2px; line-height: 1.35;
-  }
-  .seg button small { display: block; font-size: 10.5px; font-weight: 500; color: #7fa5ba; font-variant-numeric: tabular-nums; }
-  .seg button.active { background: #17557a; color: #f0faff; }
-  .seg button.active small { color: #a9d3e4; }
-  .switch-row {
-    display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    padding: 10px 2px; cursor: pointer; min-height: 48px;
-  }
-  .switch-row .sw-label { font-size: 14.5px; font-weight: 700; }
-  .switch { position: relative; flex: none; width: 52px; height: 32px; }
-  .switch input {
-    appearance: none; -webkit-appearance: none;
-    position: absolute; inset: 0; margin: 0; cursor: pointer;
-    width: 52px; height: 32px; border-radius: 99px; border: none;
-    background: rgba(255,255,255,.18); transition: background .2s;
-  }
-  .switch input::after {
-    content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px;
-    border-radius: 50%; background: #e8f4f9; transition: transform .2s;
-  }
-  .switch input:checked { background: #1d7fb8; }
-  .switch input:checked::after { transform: translateX(20px); }
-  .switch input:focus-visible { outline: 2px solid #7cc4e8; outline-offset: 2px; }
-  .slider-row { padding: 7px 2px 3px; }
-  .slider-row label { display: flex; justify-content: space-between; font-size: 13.5px; font-weight: 600; color: #d7eaf3; }
-  .slider-row label output { font-family: ui-monospace, Menlo, Consolas, monospace; color: #ffd9a8; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-  .slider-row input[type="range"] { width: 100%; accent-color: #f0a04b; height: 36px; margin: 0; }
-  .btn-ghost {
-    width: 100%; height: 46px; margin-top: 20px; border-radius: 12px;
-    border: 1px solid rgba(190,225,240,.35); background: rgba(255,255,255,.05);
-    color: #e6f4fa; font-weight: 700; font-size: 14.5px;
-  }
-  .btn-ghost:hover { background: rgba(255,255,255,.1); }
-  .slider-row label output, .slider-row label .num { font-family: ui-monospace, Menlo, Consolas, monospace; color: #ffd9a8; font-size: 12.5px; }
-  .slider-row label .num {
-    width: 82px; min-height: 32px; text-align: right; padding: 3px 7px;
-    background: rgba(255,255,255,.07); border: 1px solid rgba(190,225,240,.25);
-    border-radius: 8px; color: #ffd9a8; font-variant-numeric: tabular-nums;
-  }
-  .btn-row { display: flex; gap: 8px; margin-top: 10px; }
-  .btn-row button {
-    flex: 1; min-height: 44px; border-radius: 11px; padding: 6px 4px;
-    border: 1px solid rgba(190,225,240,.35); background: rgba(255,255,255,.05);
-    color: #e6f4fa; font-weight: 700; font-size: 13px;
-  }
-  .btn-row button:hover { background: rgba(255,255,255,.1); }
-  .btn-row button:disabled { opacity: .38; cursor: default; }
-  #settingsJson {
-    width: 100%; min-height: 76px; margin-top: 10px; resize: vertical;
-    background: rgba(0,0,0,.28); border: 1px solid rgba(190,225,240,.25);
-    border-radius: 11px; color: #cfe8f4; padding: 9px 10px;
-    font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11px; line-height: 1.5;
-  }
-  .settings-msg { font-size: 12px; color: #ffd9a8; min-height: 1.4em; margin: 6px 0 0; }
-  .panel-stats {
-    font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.8;
-    color: #a9d3e4; background: rgba(255,255,255,.05); border-radius: 12px; padding: 10px 12px;
-    font-variant-numeric: tabular-nums; white-space: pre-line;
-  }
-  .panel-stats b { color: #eaf7fd; }
-  .diff-param { margin: 14px 0 0; font-size: 14px; font-weight: 700; color: #ffe3ae; }
-  .diff-pair { padding-left: 10px; border-left: 2px solid rgba(255,227,174,.18); margin-left: 2px; }
-  .curve-row { display: flex; align-items: center; gap: 8px; padding: 4px 2px 8px; }
-  .curve-row .curve-label { flex: none; font-size: 12.5px; font-weight: 600; color: #d7eaf3; }
-  .curve-row .seg { flex: 1; }
-  .curve-row .seg button { font-size: 12.5px; padding: 4px 2px; min-height: 2.5rem; }
-
 </style>
 </head>
 <body>
 <main>
   <section class="stage-wrap">
-    <div class="stage public-mode" id="stage">
+    <div class="stage" id="stage">
       <canvas id="game" aria-label="嵐の航海 ゲーム画面。長押しで船が加速します"></canvas>
 
       <div class="ready-title" id="readyTitle">
@@ -317,25 +169,16 @@
       <div class="hud hud-tl">
         <div class="dist-label">距離</div>
         <div class="dist-value"><span id="hudDist">0</span><small>m</small></div>
-        <div class="hud-sub">ベスト <span id="hudBest">0</span> m<span class="hud-speed">　速度 <span id="hudSpeed">0.0</span> m/s</span></div>
-        <div class="hud-sub hud-diff">難易度 <span id="hudDiff">Lv 0　次レベルまで 100 m</span></div>
-        <div class="gap-meter">
-          <div class="gap-label" id="gapLabel">竜巻まで 20 m</div>
-          <div class="gap-bar"><div class="gap-fill" id="gapFill"></div></div>
-        </div>
+        <div class="hud-sub">ベスト <span id="hudBest">0</span> m</div>
       </div>
 
       <div class="hud hud-tr">
         <button class="icon-btn" id="btnMute" aria-label="音のオン・オフ">音 ON</button>
         <button class="icon-btn" id="btnPause" aria-label="一時停止">一時停止</button>
-        <button class="icon-btn" id="btnSettings" aria-label="設定を開く">設定</button>
       </div>
 
       <div class="milestone" id="milestone">100 m</div>
-      <div class="capsize-warn" id="capsizeWarn" role="status"></div>
       <div class="pause-resume" id="pauseResume" role="status">ボタンを押して再開</div>
-      <div class="stats-chip" id="statsChip">FPS <b>--</b>　粒子 <b>--</b><br>1ステップ <b>--</b> ms　MLS <b>OFF</b></div>
-      <div class="hint" id="hint">画面を長押し（またはキー長押し）で加速</div>
 
       <div class="gameover" id="gameOver">
         <div class="go-card">
@@ -346,173 +189,6 @@
         </div>
       </div>
 
-      <aside class="panel" id="panel" aria-label="設定" inert>
-        <div class="panel-head">
-          <h2>設定</h2>
-          <button class="icon-btn" id="btnClosePanel">閉じる</button>
-        </div>
-
-        <h3>粒子数プリセット</h3>
-        <div class="seg" id="presetSeg">
-          <button data-preset="low" class="active">少<small>dx 0.45m</small></button>
-          <button data-preset="std">標準<small>dx 0.34m</small></button>
-          <button data-preset="high">多<small>dx 0.26m</small></button>
-        </div>
-
-        <h3>MLS補正</h3>
-        <label class="switch-row">
-          <span><span class="sw-label">MLS勾配補正</span></span>
-          <span class="switch"><input type="checkbox" id="mlsToggle" aria-label="MLS勾配補正のオン・オフ"></span>
-        </label>
-
-        <h3>描画</h3>
-        <div class="seg" id="displaySeg">
-          <button data-display="surface">水面＋粒子</button>
-          <button data-display="particles">粒子のみ</button>
-          <button data-display="public" class="active">公開用</button>
-        </div>
-
-        <h3>船と水（分離した力）</h3>
-        <div class="slider-row"><label>推進力 m/s²（後方質点・真横）<input class="num" type="number" id="vThrust" step="any" aria-label="推進力 m/s²（後方質点・真横）の数値"></label>
-          <input type="range" id="sThrust" min="0" max="60" step="0.1"></div>
-        <div class="slider-row"><label>はねのけの強さ（船→水）<input class="num" type="number" id="vRepel" step="any" aria-label="はねのけの強さ（船→水）の数値"></label>
-          <input type="range" id="sRepel" min="0" max="8" step="0.01"></div>
-        <div class="slider-row"><label>水から受ける力（水→船・全体）<input class="num" type="number" id="vWaterForce" step="any" aria-label="水から受ける力（水→船・全体）の数値"></label>
-          <input type="range" id="sWaterForce" min="0" max="8" step="0.01"></div>
-        <div class="slider-row"><label>前進抵抗（つっかえにくさ）<input class="num" type="number" id="vDrag" step="any" aria-label="前進抵抗（つっかえにくさ）の数値"></label>
-          <input type="range" id="sDrag" min="0" max="8" step="0.01"></div>
-        <div class="slider-row"><label>水からの跳ね返り（上下）<input class="num" type="number" id="vBounce" step="any" aria-label="水からの跳ね返り（上下）の数値"></label>
-          <input type="range" id="sBounce" min="0" max="10" step="0.01"></div>
-        <div class="slider-row"><label>姿勢擾乱（トルク・回転）<input class="num" type="number" id="vTorque" step="any" aria-label="姿勢擾乱（トルク・回転）の数値"></label>
-          <input type="range" id="sTorque" min="0" max="10" step="0.01"></div>
-        <div class="slider-row"><label>浮力<input class="num" type="number" id="vBuoy" step="any" aria-label="浮力の数値"></label>
-          <input type="range" id="sBuoy" min="0" max="10" step="0.01"></div>
-        <h3>海と竜巻</h3>
-        <div class="slider-row"><label>粘性 μ（対数）<input class="num" type="number" id="vVisc" step="any" aria-label="粘性 μ（対数）の数値"></label>
-          <input type="range" id="sVisc" min="0" max="1000" step="1"></div>
-        <div class="slider-row"><label>平滑化半径 h（×粒子間隔）<input class="num" type="number" id="vH" step="any" aria-label="平滑化半径 h（×粒子間隔）の数値"></label>
-          <input type="range" id="sH" min="1.1" max="3.2" step="0.01"></div>
-        <div class="slider-row"><label>圧力の硬さ k（対数）<input class="num" type="number" id="vStiff" step="any" aria-label="圧力の硬さ k（対数）の数値"></label>
-          <input type="range" id="sStiff" min="0" max="1000" step="1"></div>
-        <div class="slider-row"><label>竜巻との最大距離 m<input class="num" type="number" id="vMaxGap" step="any" aria-label="竜巻との最大距離 mの数値"></label>
-          <input type="range" id="sMaxGap" min="4" max="60" step="0.5"></div>
-        <div class="slider-row"><label>竜巻の初期距離 m（再スタート時）<input class="num" type="number" id="vStartGap" step="any" aria-label="竜巻の初期距離 mの数値"></label>
-          <input type="range" id="sStartGap" min="4" max="24" step="0.5"></div>
-        <div class="slider-row"><label>粒子の描画半径<input class="num" type="number" id="vRender" step="any" aria-label="粒子の描画半径の数値"></label>
-          <input type="range" id="sRender" min="0.3" max="3" step="0.01"></div>
-        <h3>難易度（距離ベース）</h3>
-        <div class="slider-row"><label>最高難易度到達距離 m（100m単位）<input class="num" type="number" id="vDiffMaxDist" step="any" aria-label="最高難易度到達距離 mの数値"></label>
-          <input type="range" id="sDiffMaxDist" min="100" max="3000" step="100"></div>
-        <p class="diff-param">波の荒さ（風のうねり）</p>
-        <div class="diff-pair">
-        <div class="slider-row"><label>初期値<input class="num" type="number" id="vRough" step="any" aria-label="波の荒さの初期値"></label>
-          <input type="range" id="sRough" min="0" max="6" step="0.01"></div>
-        <div class="slider-row"><label>最高レベル値<input class="num" type="number" id="vRoughMax" step="any" aria-label="波の荒さの最高レベル値"></label>
-          <input type="range" id="sRoughMax" min="0" max="6" step="0.01"></div>
-        <div class="curve-row"><span class="curve-label">上昇カーブ</span>
-          <div class="seg curve-seg" data-curve-key="roughnessCurve" role="group" aria-label="波の荒さの上昇カーブ">
-            <button data-curve="log">対数的</button>
-            <button data-curve="linear" class="active">比例的</button>
-            <button data-curve="exp">乗数的</button>
-          </div>
-        </div>
-        </div>
-        <p class="diff-param">竜巻の速さ</p>
-        <div class="diff-pair">
-        <div class="slider-row"><label>初期値<input class="num" type="number" id="vTornado" step="any" aria-label="竜巻の速さの初期値"></label>
-          <input type="range" id="sTornado" min="0" max="4" step="0.01"></div>
-        <div class="slider-row"><label>最高レベル値<input class="num" type="number" id="vTornadoMax" step="any" aria-label="竜巻の速さの最高レベル値"></label>
-          <input type="range" id="sTornadoMax" min="0" max="4" step="0.01"></div>
-        <div class="curve-row"><span class="curve-label">上昇カーブ</span>
-          <div class="seg curve-seg" data-curve-key="tornadoMulCurve" role="group" aria-label="竜巻の速さの上昇カーブ">
-            <button data-curve="log">対数的</button>
-            <button data-curve="linear" class="active">比例的</button>
-            <button data-curve="exp">乗数的</button>
-          </div>
-        </div>
-        </div>
-        <p class="diff-param">竜巻の距離倍率の上限（船から20mで最大）</p>
-        <div class="diff-pair">
-        <div class="slider-row"><label>初期値<input class="num" type="number" id="vTornadoGapMul" step="any" aria-label="竜巻の距離倍率の上限の初期値"></label>
-          <input type="range" id="sTornadoGapMul" min="0" max="10" step="0.01"></div>
-        <div class="slider-row"><label>最高レベル値<input class="num" type="number" id="vTornadoGapMulMax" step="any" aria-label="竜巻の距離倍率の上限の最高レベル値"></label>
-          <input type="range" id="sTornadoGapMulMax" min="0" max="10" step="0.01"></div>
-        <div class="curve-row"><span class="curve-label">上昇カーブ</span>
-          <div class="seg curve-seg" data-curve-key="tornadoGapMulCurve" role="group" aria-label="竜巻の距離倍率の上限の上昇カーブ">
-            <button data-curve="log">対数的</button>
-            <button data-curve="linear" class="active">比例的</button>
-            <button data-curve="exp">乗数的</button>
-          </div>
-        </div>
-        </div>
-        <p class="diff-param">竜巻の吸い上げ（倍率、0で吸い上げなし・上限なし）</p>
-        <div class="diff-pair">
-        <div class="slider-row"><label>竜巻の吸い上げ（初期値）<input class="num" type="number" id="vTornadoLift" step="any" aria-label="竜巻の吸い上げ（初期値）"></label>
-          <input type="range" id="sTornadoLift" min="0" max="8" step="0.01"></div>
-        <div class="slider-row"><label>竜巻の吸い上げ（100m毎の上昇値）<input class="num" type="number" id="vTornadoLiftStep" step="any" aria-label="竜巻の吸い上げ（100m毎の上昇値）"></label>
-          <input type="range" id="sTornadoLiftStep" min="0" max="2" step="0.01"></div>
-        </div>
-        <p class="diff-param">前方波の強さ（0で停止）</p>
-        <div class="diff-pair">
-        <div class="slider-row"><label>初期値<input class="num" type="number" id="vFrontWave" step="any" aria-label="前方波の強さの初期値"></label>
-          <input type="range" id="sFrontWave" min="0" max="12" step="0.01"></div>
-        <div class="slider-row"><label>最高レベル値<input class="num" type="number" id="vFrontWaveMax" step="any" aria-label="前方波の強さの最高レベル値"></label>
-          <input type="range" id="sFrontWaveMax" min="0" max="12" step="0.01"></div>
-        <div class="curve-row"><span class="curve-label">上昇カーブ</span>
-          <div class="seg curve-seg" data-curve-key="frontWaveCurve" role="group" aria-label="前方波の強さの上昇カーブ">
-            <button data-curve="log">対数的</button>
-            <button data-curve="linear" class="active">比例的</button>
-            <button data-curve="exp">乗数的</button>
-          </div>
-        </div>
-        </div>
-        <p class="diff-param">前方波の発生間隔 s（小さいほど頻繁）</p>
-        <div class="diff-pair">
-        <div class="slider-row"><label>初期値<input class="num" type="number" id="vFrontInterval" step="any" aria-label="前方波の発生間隔の初期値"></label>
-          <input type="range" id="sFrontInterval" min="0.5" max="20" step="0.1"></div>
-        <div class="slider-row"><label>最高レベル値<input class="num" type="number" id="vFrontIntervalMax" step="any" aria-label="前方波の発生間隔の最高レベル値"></label>
-          <input type="range" id="sFrontIntervalMax" min="0.5" max="20" step="0.1"></div>
-        <div class="curve-row"><span class="curve-label">上昇カーブ</span>
-          <div class="seg curve-seg" data-curve-key="frontIntervalCurve" role="group" aria-label="前方波の発生間隔の上昇カーブ">
-            <button data-curve="log">対数的</button>
-            <button data-curve="linear" class="active">比例的</button>
-            <button data-curve="exp">乗数的</button>
-          </div>
-        </div>
-        </div>
-        <p class="diff-param">前方波の乱雑さ（ランダム性）</p>
-        <div class="diff-pair">
-        <div class="slider-row"><label>初期値<input class="num" type="number" id="vFrontChaos" step="any" aria-label="前方波の乱雑さの初期値"></label>
-          <input type="range" id="sFrontChaos" min="0" max="3" step="0.01"></div>
-        <div class="slider-row"><label>最高レベル値<input class="num" type="number" id="vFrontChaosMax" step="any" aria-label="前方波の乱雑さの最高レベル値"></label>
-          <input type="range" id="sFrontChaosMax" min="0" max="3" step="0.01"></div>
-        <div class="curve-row"><span class="curve-label">上昇カーブ</span>
-          <div class="seg curve-seg" data-curve-key="frontChaosCurve" role="group" aria-label="前方波の乱雑さの上昇カーブ">
-            <button data-curve="log">対数的</button>
-            <button data-curve="linear" class="active">比例的</button>
-            <button data-curve="exp">乗数的</button>
-          </div>
-        </div>
-        </div>
-        <h3>設定の保存・共有</h3>
-        <div class="btn-row">
-          <button id="btnCopySettings">設定をコピー</button>
-          <button id="btnApplySettings">貼り付けを適用</button>
-          <button id="btnResetDefaults">初期値に戻す</button>
-        </div>
-        <textarea id="settingsJson" aria-label="設定JSON" placeholder="設定JSONをここに貼り付けて「貼り付けを適用」。コピーした設定は下にも表示されます。"></textarea>
-        <p class="settings-msg" id="settingsMsg" role="status"></p>
-        <div class="btn-row">
-          <button data-slot-save="A">保存 A</button><button data-slot-load="A" disabled>呼出 A</button>
-          <button data-slot-save="B">保存 B</button><button data-slot-load="B" disabled>呼出 B</button>
-          <button data-slot-save="C">保存 C</button><button data-slot-load="C" disabled>呼出 C</button>
-        </div>
-
-        <h3>計測</h3>
-        <div class="panel-stats" id="panelStats">--</div>
-
-        <button class="btn-ghost" id="btnReset">海を作り直して再スタート</button>
-      </aside>
     </div>
   </section>
 
@@ -520,65 +196,38 @@
 <script>
 'use strict';
 /* ============================================================
-   航海 試作 — WCSPH + MLS gradient correction, 2-point rigid ship
+   嵐の航海 — WCSPH, 2-point rigid ship
    ============================================================ */
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const lerp = (a, b, t) => a + (b - a) * t;
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/* Baseline adopted from the user's tuning JSON (the balance
-   they are happy with; "初期値に戻す" returns exactly here):
-   {"preset":"low","mls":false,"display":"public","roughnessCurve":"log",
-    "tornadoMulCurve":"linear","tornadoGapMulCurve":"exp",
-    "frontWaveCurve":"linear",
-    "frontIntervalCurve":"exp","frontChaosCurve":"log","thrust":10,"repel":2,
-    "waterForce":4,"drag":2,"bounce":5,"torque":5,"viscosity":500,"hRatio":2,
-    "stiffness":1000,"buoyancy":4,"maxGap":20,"startGap":20,"renderR":1,
-    "diffMaxDist":1000,"roughness":0,"roughnessMax":4,"tornadoMul":1,
-    "tornadoMulMax":1,"tornadoGapMul":1,"tornadoGapMulMax":8,"tornadoLift":0.5,
-    "tornadoLiftStep":0.1,"frontWave":0,
-    "frontWaveMax":8,"frontInterval":6,"frontIntervalMax":4,"frontChaos":0,
-    "frontChaosMax":1}
+/* Fixed tuning parameters for this standalone build.
    Difficulty is distance-based: the level rises every 100 m
    (0-99 m = Lv0, 100 m = Lv1, ...) and caps at diffMaxDist.
-   Six of the difficulty parameters have an initial value
-   (the old single-value keys, so old JSON still loads as the
-   initial value), a max-level value (*Max keys), and their own
-   rise curve (*Curve keys; in the baseline roughness and
-   front-wave chaos are 'log', the distance-multiplier cap and
-   front-wave interval are 'exp', the rest 'linear'). The live
-   value interpolates between initial and max along that
-   element's own curve. Old JSON with a single global diffCurve
-   applies it to all six elements; an element's own *Curve key
-   takes priority over the global one.
+   Six of the difficulty parameters have an initial value, a
+   max-level value (*Max keys) and their own rise curve
+   (*Curve keys); the live value interpolates between initial
+   and max along that element's own curve.
    tornadoLift is the exception: it has no max-level value and
    no rise curve. Its live value is the initial value plus
    tornadoLiftStep for every 100 m travelled, with no cap, so it
-   keeps scaling past diffMaxDist (baseline 0.5 + 0.1 per 100 m:
-   1.5 at 1000 m, 2.5 at 2000 m, 3.5 at 3000 m). It is the
-   multiplier on the tornado's particle suction/updraft; 1
-   reproduces the original behaviour. Old JSON carrying
-   tornadoLiftMax / tornadoLiftCurve loads with those keys
-   ignored and tornadoLiftStep filled from the default.
-   Capsize splashdown is judged against the estimated water
-   surface (see updateHullSurfaceContact), not by counting
-   particles touching the hull, so there is no capsizeContact
-   parameter any more: old JSON carrying it loads with the key
-   ignored, and it is not written back out in settings JSON.
+   keeps scaling past diffMaxDist (0.5 + 0.1 per 100 m: 1.5 at
+   1000 m, 2.5 at 2000 m, 3.5 at 3000 m). It is the multiplier
+   on the tornado's particle suction/updraft.
+   capsizeAngle is the capsize-posture threshold in degrees of
+   ship tilt from upright (see isInverted); 150 is the value
+   this build ships with.
    tornadoGapMul is the cap on the distance multiplier below:
    it scales 1 -> 8 with difficulty, so early on distance adds
    nothing and at max level a 20 m gap makes the tornado 8x as
-   fast. Old JSON without the tornadoGapMul keys loads with
-   those defaults (1 / 8 / exp) filled in. */
-const CURVE_KEYS = ['roughnessCurve', 'tornadoMulCurve', 'tornadoGapMulCurve',
-  'frontWaveCurve', 'frontIntervalCurve', 'frontChaosCurve'];
-const DEFAULTS = {
-  preset: 'low', mls: false, display: 'public',
+   fast. */
+const S = {
   thrust: 10, repel: 2, waterForce: 4,
   drag: 2, bounce: 5, torque: 5,
   viscosity: 500, hRatio: 2, stiffness: 1000,
-  buoyancy: 4, renderR: 1, maxGap: 20, startGap: 20,
+  buoyancy: 4, capsizeAngle: 150, renderR: 1, maxGap: 20, startGap: 20,
   diffMaxDist: 1000,
   roughness: 0, roughnessMax: 4, roughnessCurve: 'log',
   tornadoMul: 1, tornadoMulMax: 1, tornadoMulCurve: 'linear',
@@ -588,7 +237,6 @@ const DEFAULTS = {
   frontInterval: 6, frontIntervalMax: 4, frontIntervalCurve: 'exp',
   frontChaos: 0, frontChaosMax: 1, frontChaosCurve: 'log',
 };
-const S = Object.assign({}, DEFAULTS);
 /* diffLevel: integer level from distance. diffT: raw progress
    0..1 toward the max level; each element curves it separately. */
 let diffLevel = 0, diffT = 0;
@@ -658,7 +306,6 @@ function tornadoLiftOffset(lift) {
 function effFrontStrength() { return effParam(S.frontWave, S.frontWaveMax, 'frontWaveCurve'); }
 function effFrontInterval() { return effParam(S.frontInterval, S.frontIntervalMax, 'frontIntervalCurve'); }
 function effFrontChaos() { return effParam(S.frontChaos, S.frontChaosMax, 'frontChaosCurve'); }
-const PRESETS = { low: { dx: 0.45 }, std: { dx: 0.34 }, high: { dx: 0.26 } };
 const DOMAIN_W = 52, DEPTH = 4.9, RHO0 = 1000, GRAV = 9.81;
 /* Ship-only terminal fall speed (m/s): each point mass's gravity
    fades linearly to zero as its own downward speed approaches this,
@@ -677,11 +324,6 @@ const ax = new Float32Array(CAP), ay = new Float32Array(CAP);
 const rho = new Float32Array(CAP), prs = new Float32Array(CAP);
 const nCount = new Int16Array(CAP);
 const isStatic = new Uint8Array(CAP);
-const Lxx = new Float32Array(CAP), Lxy = new Float32Array(CAP);
-const Lyx = new Float32Array(CAP), Lyy = new Float32Array(CAP);
-const M00 = new Float32Array(CAP), M01 = new Float32Array(CAP);
-const rhoPrev = new Float32Array(CAP);
-const M10 = new Float32Array(CAP), M11 = new Float32Array(CAP);
 
 /* spatial hash grid (neighbor index only) */
 const GX0 = -5, GY0 = -3;
@@ -727,15 +369,6 @@ let paused = false, pressing = false;
 const pressSources = new Set();
 function syncPressing() { pressing = pressSources.size > 0; }
 function clearPressSources() { pressSources.clear(); syncPressing(); }
-/* Public mode hides the settings button so shared-link players cannot
-   change parameters. The owner can reveal it for this session only,
-   and only while the screen is stopped (before the start, paused, or
-   after game over): hold S for 2 s, or long-press the top-right
-   corner for 2 s on touch devices. A short press, or any press that
-   starts during play, does nothing, and resuming play mid-hold
-   cancels the hold. The method is deliberately not shown anywhere
-   on screen. */
-let settingsUnlocked = false;
 let simTime = 0, elapsed = 0, distance = 0, best = 0, totalShift = 0;
 let tornadoX = 0;
 let capsizeTimer = 0, overTimer = -1, overReason = '';
@@ -792,13 +425,17 @@ let physStep = 0;
 let recoveryActive = false;
 const frontWaves = [];
 let frontWaveTimer = 2.4;
-/* Capsized posture: stern point well ahead of the bow point. Game over
+/* Capsized posture: the ship's tilt from upright (the stern->bow
+   axis against horizontal, 0 = upright, 180 = fully inverted)
+   exceeds S.capsizeAngle degrees (150 in this build; 120 was
+   exactly the old fixed condition, sx - bx > SHIP_L * 0.5, i.e.
+   cos of the tilt below -0.5). Game over
    needs this AND contact with the water surface at the same time, so
    an airborne flip that recovers before splashdown is safe.
    Splashdown is judged against the surface itself, not by counting
    particles touching the hull: the surface height around the ship is
    estimated from the particles with the same bulk-water criteria the
-   drawn surface profile uses (computeSurface: rho >= 420, so an
+   drawn water uses (rho >= 420, so an
    isolated spray droplet, which carries only its self-density, never
    raises the surface), plus a small neighbour count so a tiny spray
    clump cannot either. Heights are binned across a span extending
@@ -824,7 +461,10 @@ let frontWaveTimer = 2.4;
    surface again (hysteresis): the ship bobs and the estimated height
    flickers as water sloshes around the hull, and neither should
    break up a splashdown that has already happened. */
-function isInverted() { return (ship.sx - ship.bx) > SHIP_L * 0.5; }
+function shipTiltDeg() {
+  return Math.abs(Math.atan2(ship.by - ship.sy, ship.bx - ship.sx)) * 180 / Math.PI;
+}
+function isInverted() { return shipTiltDeg() > S.capsizeAngle; }
 let hullSurfaceContact = false;
 let hullSurfaceClearance = Infinity; /* underside minus surface height, m */
 let hullSurfaceHeight = DEPTH - 0.18;
@@ -866,7 +506,7 @@ function updateHullSurfaceContact() {
       b = e;
     }
   }
-  /* median filter + smoothing, as in computeSurface */
+  /* median filter + smoothing */
   capSurfTmp.set(capSurfBins.subarray(0, nb));
   for (let b = 1; b < nb - 1; b++) {
     const a = capSurfTmp[b - 1], c = capSurfTmp[b], d = capSurfTmp[b + 1];
@@ -927,7 +567,7 @@ function swellAt(x) {
   return effRoughness() * (0.20 * Math.sin(x * 0.42 + 1.3) + 0.10 * Math.sin(x * 1.05 + 4.0) + 0.05 * Math.sin(x * 2.3));
 }
 function initSim() {
-  dx = PRESETS[S.preset].dx;
+  dx = 0.45; /* fixed particle spacing */
   calibrate();
   rows = Math.round(DEPTH / dx);
   const cols = Math.floor(DOMAIN_W / dx);
@@ -972,7 +612,6 @@ function initSim() {
   spray.length = 0;
   $('gameOver').classList.remove('show');
   $('readyTitle').classList.remove('hidden');
-  updateHint();
 }
 function shipCenterX() { return (ship.sx + ship.bx) / 2; }
 function shipCenterY() { return (ship.sy + ship.by) / 2; }
@@ -1065,13 +704,7 @@ function spawnFrontWave() {
 function stepPhysics(dt) {
   physStep++;
   buildGrid();
-  /* ---- density (pairwise); MLS moment matrices ride the same neighbour
-     loop, using last step's density for particle volumes ---- */
-  const mlsOn = S.mls;
-  if (mlsOn) {
-    rhoPrev.set(rho.subarray(0, N));
-    M00.fill(0, 0, N); M01.fill(0, 0, N); M10.fill(0, 0, N); M11.fill(0, 0, N);
-  }
+  /* ---- density (pairwise) ---- */
   for (let i = 0; i < N; i++) { rho[i] = selfW; nCount[i] = 0; }
   for (let i = 0; i < N; i++) {
     const xi = px[i], yi = py[i];
@@ -1086,34 +719,12 @@ function stepPhysics(dt) {
           if (r2 < h2) {
             const t = h2 - r2, w = pmass * poly6 * t * t * t;
             ri += w; rho[j] += w; ci++; nCount[j]++;
-            if (mlsOn && r2 > 1e-9) {
-              const r = Math.sqrt(r2), dWdr = spiky * (h - r) * (h - r);
-              const gx2 = dWdr * (ddx / r), gy2 = dWdr * (ddy / r);
-              const Vi = pmass / Math.max(rhoPrev[j], 1), Vj = pmass / Math.max(rhoPrev[i], 1);
-              M00[i] += Vi * -ddx * gx2; M01[i] += Vi * -ddx * gy2;
-              M10[i] += Vi * -ddy * gx2; M11[i] += Vi * -ddy * gy2;
-              M00[j] += Vj * -ddx * gx2; M01[j] += Vj * -ddx * gy2;
-              M10[j] += Vj * -ddy * gx2; M11[j] += Vj * -ddy * gy2;
-            }
           }
         }
       }
     rho[i] = ri; nCount[i] += ci;
   }
   for (let i = 0; i < N; i++) prs[i] = Math.max(0, S.stiffness * (rho[i] - RHO0));
-
-  /* ---- MLS correction matrices L_i = M_i^-1 (identity fallback) ---- */
-  if (mlsOn) {
-    for (let i = 0; i < N; i++) {
-      const det = M00[i] * M11[i] - M01[i] * M10[i];
-      if (Math.abs(det) < 0.05 || nCount[i] < 4) { Lxx[i] = 1; Lxy[i] = 0; Lyx[i] = 0; Lyy[i] = 1; continue; }
-      const b = 0.85;
-      Lxx[i] = 1 + b * (clamp(M11[i] / det, -2.5, 2.5) - 1);
-      Lxy[i] = b * clamp(-M01[i] / det, -2.5, 2.5);
-      Lyx[i] = b * clamp(-M10[i] / det, -2.5, 2.5);
-      Lyy[i] = 1 + b * (clamp(M00[i] / det, -2.5, 2.5) - 1);
-    }
-  }
 
   /* ---- pressure + viscosity forces (pairwise, antisymmetric) ---- */
   for (let i = 0; i < N; i++) { ax[i] = 0; ay[i] = -GRAV; }
@@ -1130,13 +741,7 @@ function stepPhysics(dt) {
           const ddx = xi - px[j], ddy = yi - py[j], r2 = ddx * ddx + ddy * ddy;
           if (r2 >= h2 || r2 < 1e-9) continue;
           const r = Math.sqrt(r2), dWdr = spiky * (h - r) * (h - r);
-          let gx2 = dWdr * ddx / r, gy2 = dWdr * ddy / r;
-          if (mlsOn) {
-            const a = 0.5 * (Lxx[i] + Lxx[j]), b = 0.5 * (Lxy[i] + Lxy[j]);
-            const cc = 0.5 * (Lyx[i] + Lyx[j]), d = 0.5 * (Lyy[i] + Lyy[j]);
-            const ngx = a * gx2 + b * gy2, ngy = cc * gx2 + d * gy2;
-            gx2 = ngx; gy2 = ngy;
-          }
+          const gx2 = dWdr * ddx / r, gy2 = dWdr * ddy / r;
           const pterm = pmass * (pi / (ri * ri) + prs[j] / (rho[j] * rho[j]));
           let fx = -pterm * gx2, fy = -pterm * gy2;
           const muTerm = pmass * mu2 / (ri * rho[j]) * (ddx * gx2 + ddy * gy2) / (r2 + 0.01 * h2);
@@ -1627,7 +1232,6 @@ function endRun(reason) {
   for (const code of activationKeysHeld) markRestartKeyBlocked(code);
   syncRestartLockUI();
   audioGameOver();
-  updateHint();
 }
 /* Scripted post-capture flight: the ship circles the funnel axis
    (screen x oscillates around the funnel while y rises steadily),
@@ -1701,49 +1305,6 @@ resize();
 function X(x) { return (x - camX) * scale + cssW / 2; }
 function Y(y) { return cssH * surfaceFrac - (y - DEPTH) * scale; }
 function hash1(n) { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); }
-
-const surfBins = new Float32Array(260), surfFoam = new Float32Array(260), surfTmp = new Float32Array(260);
-/* last computed surface profile (height + slope), used by drawSea()
-   for the surface line and foam crests */
-let surfX0 = 0, surfBinW = 0.25, surfNb = 0;
-function surfaceSlopeAt(x) {
-  if (surfNb < 3) return 0;
-  const b = clamp(Math.round((x - surfX0) / surfBinW), 1, surfNb - 2);
-  return clamp((surfBins[b + 1] - surfBins[b - 1]) / (2 * surfBinW), -1.6, 1.6);
-}
-function computeSurface(x0, binW, nb) {
-  surfX0 = x0; surfBinW = binW; surfNb = nb;
-  for (let b = 0; b < nb; b++) { surfBins[b] = -999; surfFoam[b] = 0; }
-  for (let i = 0; i < Nfluid; i++) {
-    if (rho[i] < 420 || py[i] > 8.6) continue;
-    const b = ((px[i] - x0) / binW) | 0;
-    if (b < 0 || b >= nb) continue;
-    if (py[i] > surfBins[b]) {
-      surfBins[b] = py[i];
-      surfFoam[b] = Math.hypot(vx[i], vy[i]);
-    }
-  }
-  let last = DEPTH - 0.32;
-  for (let b = 0; b < nb; b++) { if (surfBins[b] < -100) surfBins[b] = last; else last = surfBins[b]; }
-  surfTmp.set(surfBins.subarray(0, nb));
-  for (let b = 1; b < nb - 1; b++) {
-    const a = surfTmp[b - 1], c = surfTmp[b], d = surfTmp[b + 1];
-    surfBins[b] = a < c ? (c < d ? c : (a < d ? d : a)) : (a < d ? a : (c < d ? d : c));
-  }
-  for (let pass = 0; pass < 2; pass++) {
-    surfTmp.set(surfBins.subarray(0, nb));
-    for (let b = 0; b < nb; b++) {
-      const a = surfTmp[Math.max(0, b - 1)], c = surfTmp[Math.min(nb - 1, b + 1)];
-      surfBins[b] = (a + surfTmp[b] * 2 + c) / 4;
-    }
-  }
-}
-const palette = [];
-for (let i = 0; i < 14; i++) {
-  const t = i / 13;
-  const r = Math.round(lerp(4, 38, t)), g = Math.round(lerp(34, 128, t)), b = Math.round(lerp(56, 160, t));
-  palette.push(`rgb(${r},${g},${b})`);
-}
 
 function drawSky(dt) {
   const g = ctx.createLinearGradient(0, 0, 0, cssH * 0.72);
@@ -1918,7 +1479,7 @@ function drawTornado(dt) {
 /* Underwater continuation of the funnel: a murky vortex column from
    the funnel's base down past the seabed to the bottom edge of the
    screen, so the tornado does not stop at the initial water surface.
-   Drawn after drawSea() (see render) so the surface fill and the
+   Drawn before the water (see render) so the water and the
    seabed strip do not cover it; the ship is still drawn in front.
    Purely graphical: centre, width at the surface and the swirl-band
    phase continue the above-water funnel, darkening/bluing with depth. */
@@ -2038,106 +1599,7 @@ function drawSeabed() {
   }
 }
 
-function drawMoonGlitter() {
-  /* moon glitter */
-  ctx.fillStyle = 'rgba(220,240,250,0.20)';
-  const gxBase = camX + viewW * 0.3;
-  for (let k = 0; k < 26; k++) {
-    const wx = gxBase + (hash1(k * 13 + Math.floor(simTime * 2)) - 0.5) * 5;
-    const wy = DEPTH - 0.25 - hash1(k * 7 + Math.floor(simTime * 2)) * 0.8;
-    ctx.fillRect(X(wx), Y(wy), scale * (0.25 + hash1(k) * 0.5), 1.6);
-  }
-}
-
-function drawSea() {
-  const x0 = camX - viewW / 2 - 1.5, binW = 0.25;
-  const nb = Math.min(260, Math.ceil((viewW + 3) / binW));
-  computeSurface(x0, binW, nb);
-  if (S.display === 'surface') {
-    const g = ctx.createLinearGradient(0, Y(DEPTH + 0.6), 0, Y(-0.4));
-    g.addColorStop(0, 'rgba(24,96,128,0.96)');
-    g.addColorStop(0.35, 'rgba(13,64,96,0.97)');
-    g.addColorStop(1, 'rgba(4,30,50,0.99)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.moveTo(X(x0), Y(surfBins[0]));
-    for (let b = 1; b < nb - 1; b++) {
-      const mxp = X(x0 + (b + 0.5) * binW), myp = Y((surfBins[b] + surfBins[b + 1]) / 2);
-      ctx.quadraticCurveTo(X(x0 + b * binW), Y(surfBins[b]), mxp, myp);
-    }
-    ctx.lineTo(X(x0 + nb * binW), Y(surfBins[nb - 1]));
-    ctx.lineTo(X(x0 + nb * binW), cssH + 4);
-    ctx.lineTo(X(x0), cssH + 4);
-    ctx.closePath(); ctx.fill();
-  }
-  drawSeabed();
-  /* particles (batched by colour: one fill per palette entry + foam) */
-  const particlesOnly = S.display === 'particles';
-  const baseR = Math.max(1.6, dx * scale * 0.54 * S.renderR * (particlesOnly ? 1.3 : 1));
-  const viewL = camX - viewW / 2 - 1, viewR = camX + viewW / 2 + 1;
-  ctx.globalAlpha = particlesOnly ? 0.94 : 0.5;
-  for (let c = 0; c < 14; c++) {
-    ctx.fillStyle = palette[c];
-    ctx.beginPath();
-    let any = false;
-    for (let i = 0; i < Nfluid; i++) {
-      const x = px[i], y = py[i];
-      if (x < viewL || x > viewR || y < -0.3) continue;
-      if (y > DEPTH - 1.7 && (rho[i] < 730 || vx[i] * vx[i] + vy[i] * vy[i] > 6.8)) continue;
-      const t = clamp(y / DEPTH, 0, 1);
-      if (Math.min(13, (t * 14) | 0) !== c) continue;
-      const sx = X(x), sy = Y(y);
-      ctx.moveTo(sx + baseR, sy);
-      ctx.arc(sx, sy, baseR, 0, 6.283);
-      any = true;
-    }
-    if (any) ctx.fill();
-  }
-  ctx.globalAlpha = 0.8;
-  ctx.fillStyle = '#d7f1f8';
-  ctx.beginPath();
-  let anyFoam = false;
-  const foamR = baseR * 0.66;
-  for (let i = 0; i < Nfluid; i++) {
-    const x = px[i], y = py[i];
-    if (x < viewL || x > viewR || y <= DEPTH - 1.7) continue;
-    if (rho[i] >= 730 && vx[i] * vx[i] + vy[i] * vy[i] <= 6.8) continue;
-    const sx = X(x), sy = Y(y);
-    ctx.moveTo(sx + foamR, sy);
-    ctx.arc(sx, sy, foamR, 0, 6.283);
-    anyFoam = true;
-  }
-  if (anyFoam) ctx.fill();
-  ctx.globalAlpha = 1;
-  /* surface line + foam crests */
-  if (!particlesOnly) {
-    ctx.strokeStyle = 'rgba(170,225,242,0.55)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(X(x0), Y(surfBins[0]));
-    for (let b = 1; b < nb - 1; b++) {
-      const mxp = X(x0 + (b + 0.5) * binW), myp = Y((surfBins[b] + surfBins[b + 1]) / 2);
-      ctx.quadraticCurveTo(X(x0 + b * binW), Y(surfBins[b]), mxp, myp);
-    }
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(225,246,252,0.8)';
-    for (let b = 0; b < nb; b++) {
-      if (surfFoam[b] > 1.9) {
-        const sx = X(x0 + b * binW), sy = Y(surfBins[b]);
-        ctx.beginPath(); ctx.ellipse(sx, sy, binW * scale * 0.55, 2.2, Math.atan(-surfaceSlopeAt(x0 + b * binW)), 0, 6.283); ctx.fill();
-      }
-    }
-  }
-  drawMoonGlitter();
-}
-
-/* Public display mode ("public"): lightweight translucent-particle
-   water, no surface polygon. This replaces the earlier metaball pass,
-   which measured heavy (in the audit browser the public mode ran at
-   ~23 FPS where particles-only ran at ~35 FPS on the same scene):
-   stamping a density field, reading it back with getImageData (a
-   GPU->CPU sync), running a per-pixel JS loop over ~200k pixels and
-   putImageData-ing it back every frame.
+/* Water: lightweight translucent particles, no surface polygon.
    No blur at all: each particle is a hard-edged disc drawn directly
    on the main canvas at full resolution (no radial-gradient rim
    fade, no low-resolution offscreen upscale), and transparency is
@@ -2164,7 +1626,7 @@ for (let i = 0; i < PUB_TINTS; i++) {
      shows through) while a lone droplet stays a single 0.48 disc */
   pubColors.push(`rgba(${r},${g},${b},0.48)`);
 }
-function drawPublicWater() {
+function drawWater() {
   /* disc radius just under one particle spacing: enough overlap for
      a continuous body with no holes, and the fringe past the topmost
      particles is a single crisp arc, so the surface edge reads sharp
@@ -2192,13 +1654,11 @@ function drawPublicWater() {
   ctx.restore();
 }
 
-/* Public mode only: the strip below the seabed (where the FPS chip
-   sits in the other modes) is filled with quiet deep seawater --
+/* The strip below the seabed is filled with quiet deep seawater --
    a darkening gradient, light shafts, plankton and a few rising
    bubbles -- drawn in FRONT of the underwater funnel, so the
    tornado's lower column is hidden in this band while it stays
-   visible through the particle water above the seabed. The other
-   two modes do not draw this band at all.
+   visible through the particle water above the seabed.
    Everything in the band scrolls with the ship's progress: positions
    are driven by the camera's absolute travel (totalShift + camX, so
    the offset stays continuous across recycleShift, which drops camX
@@ -2474,12 +1934,12 @@ function drawShip() {
     /* red triangular pennant as a speedometer, a little larger
        than the old rectangular flag: at 0 m/s its tip droops
        slightly to the right of the mast; as speed rises toward
-       10 m/s the tip swings continuously left and lifts until, at
-       10 m/s and beyond, it streams fully to the left. The
+       12 m/s the tip swings continuously left and lifts until, at
+       12 m/s and beyond, it streams fully to the left. The
        flutter grows with speed too (a lazy sway at rest, a hard
        snap at full speed), so both the pennant's direction and
        its liveliness read as speed. */
-    const ft = clamp(shipSpeed(), 0, 10) / 10;
+    const ft = clamp(shipSpeed(), 0, 12) / 12;
     const flutter = (Math.sin(simTime * 11) * 0.09 + Math.sin(simTime * 17.3 + 1.7) * 0.05)
       * (0.2 + 0.9 * ft);
     const tipX = 0.95 + lerp(0.38, -1.0, ft);
@@ -2622,9 +2082,9 @@ function drawEffects(dt) {
       if (d.y > 1) { d.y = -0.02; d.x = rnd() * 1.2; }
       if (d.x < -0.05) d.x += 1.25;
       const sx = d.x * cssW, sy = d.y * cssH, len = 13 * d.v;
-      /* in public mode rain stops at the sea surface, so it does not
-         streak through the deep-sea band at the bottom */
-      if (S.display === 'public' && sy > Y(DEPTH) + scale * 0.4) continue;
+      /* rain stops at the sea surface, so it does not streak
+         through the deep-sea band at the bottom */
+      if (sy > Y(DEPTH) + scale * 0.4) continue;
       ctx.moveTo(sx, sy); ctx.lineTo(sx - len * 0.32, sy + len);
     }
     ctx.stroke();
@@ -2658,21 +2118,15 @@ function render(dt) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   drawSky(dt);
   drawTornado(dt);
-  if (S.display === 'public') {
-    /* water in front of ship and tornado; seabed and the underwater
-       funnel stay behind it, visible through the translucent water */
-    drawSeabed();
-    drawTornadoUnderwater();
-    drawShip();
-    drawPublicWater();
-    /* deep-sea band over the empty strip below the seabed; drawn
-       last so it also hides the funnel's lower column there */
-    drawDeepSeaBand();
-  } else {
-    drawSea();
-    drawTornadoUnderwater();
-    drawShip();
-  }
+  /* water in front of ship and tornado; seabed and the underwater
+     funnel stay behind it, visible through the translucent water */
+  drawSeabed();
+  drawTornadoUnderwater();
+  drawShip();
+  drawWater();
+  /* deep-sea band over the empty strip below the seabed; drawn
+     last so it also hides the funnel's lower column there */
+  drawDeepSeaBand();
   drawEffects(dt);
   /* slight dimming while stopped on the start screen, same as pause;
      it lifts the moment the run starts (DOM title/HUD stay bright) */
@@ -2826,49 +2280,18 @@ function audioGameOver() {
   o.start(t); o.stop(t + 1.3);
 }
 
-/* ================= HUD / hint ================= */
-const hudDist = $('hudDist'), hudBest = $('hudBest'), hudSpeed = $('hudSpeed');
-const gapLabel = $('gapLabel'), gapFill = $('gapFill'), hintEl = $('hint'), hudDiff = $('hudDiff');
-const statsChip = $('statsChip'), panelStats = $('panelStats');
+/* ================= HUD ================= */
+const hudDist = $('hudDist'), hudBest = $('hudBest');
 const pauseResumeEl = $('pauseResume');
 let pauseResumeShown = false;
-let hintText = '';
-function setHint(text, warn) {
-  if (text === hintText) return;
-  hintText = text;
-  hintEl.textContent = text;
-  hintEl.classList.toggle('warn', !!warn);
-}
-function updateHint() {
-  if (paused) { setHint('一時停止中 — 画面を押して再開'); return; }
-  if (state === 'ready') { setHint('画面を長押し（またはキー長押し）で加速'); return; }
-  if (state === 'over') { setHint('航海終了 — もう一度挑戦しよう'); return; }
-  const gap = shipCenterX() - tornadoX;
-  if (isInverted()) setHint(hullInContact() ? '転覆姿勢で着水！' : '転覆姿勢 — 着水前に姿勢を戻せ！', true);
-  else if (recoveryActive) setHint('深く沈んだ船が浮上中…', true);
-  else if (Math.abs(ship.angle) > 0.85) setHint('船が大きく傾いている！離して立て直せ', true);
-  else if (gap < 4.5) setHint('竜巻が近い！加速しろ', true);
-  else if (pressing && ship.angle > 0.34) setHint('船首が上がっている…そろそろ離す頃合い', true);
-  else if (pressing && ship.fracS + ship.fracB < 0.25) setHint('宙に浮いている！着水の姿勢に注意', true);
-  else if (pressing) setHint('加速中 — 速度が乗ると跳ねて転覆する');
-  else setHint('離すと減速 — 波の背で加速しよう');
-}
 function showMilestone(m) {
   const el = $('milestone');
-  /* public mode shows the distance only, no difficulty level */
-  el.textContent = S.display === 'public'
-    ? m + ' m'
-    : m + ' m' + (diffLevel >= maxDiffLevel() && m >= maxDiffLevel() * 100
-      ? '　最高難易度 Lv ' + diffLevel
-      : '　難易度 Lv ' + diffLevel);
+  el.textContent = m + ' m';
   el.classList.remove('show');
   void el.offsetWidth;
   el.classList.add('show');
   audioChime();
 }
-let fpsEma = 60, stepMsEma = 0, statsTimer = 0;
-const capsizeWarn = $('capsizeWarn');
-let capsizeWarnText = '';
 function updateHud(dt) {
   /* blinking centre prompt while paused mid-run, however the pause
      started (一時停止 button, hidden tab, lost window focus); it is
@@ -2882,39 +2305,6 @@ function updateHud(dt) {
   }
   hudDist.textContent = Math.floor(distance);
   hudBest.textContent = Math.floor(best);
-  const spNow = shipSpeed();
-  hudSpeed.textContent = (Math.abs(spNow) < 0.05 ? 0 : spNow).toFixed(1);
-  const gap = Math.max(0, shipCenterX() - tornadoX);
-  gapLabel.textContent = state === 'ready' ? '竜巻が迫ってくる' : `竜巻まで ${gap.toFixed(0)} m`;
-  gapFill.style.width = clamp(gap / Math.max(S.maxGap, 1) * 100, 2, 100) + '%';
-  hudDiff.textContent = diffLevel >= maxDiffLevel()
-    ? 'Lv ' + diffLevel + '（最高）'
-    : 'Lv ' + diffLevel + '　次レベルまで ' + Math.max(0, Math.ceil((diffLevel + 1) * 100 - distance)) + ' m';
-  gapFill.classList.toggle('danger', gap < 6 && state === 'run');
-  /* public mode: no capsize warning bubble (the other modes keep it) */
-  const warnOn = state === 'run' && isInverted() && S.display !== 'public';
-  capsizeWarn.classList.toggle('show', warnOn);
-  if (warnOn) {
-    const t = hullInContact() ? '転覆姿勢で着水！' : '転覆姿勢 — このまま着水すると転覆！姿勢を戻せ';
-    if (t !== capsizeWarnText) { capsizeWarnText = t; capsizeWarn.textContent = t; }
-  }
-  statsTimer -= dt;
-  if (statsTimer <= 0) {
-    statsTimer = 0.25;
-    let nbSum = 0;
-    for (let i = 0; i < Nfluid; i += 7) nbSum += nCount[i];
-    const avgNb = nbSum / Math.ceil(Nfluid / 7);
-    statsChip.innerHTML = `FPS <b>${fpsEma.toFixed(0)}</b>　粒子 <b>${Nfluid.toLocaleString()}</b><br>1ステップ <b>${stepMsEma.toFixed(2)}</b> ms　MLS <b>${S.mls ? 'ON' : 'OFF'}</b>`;
-    panelStats.innerHTML =
-      `FPS <b>${fpsEma.toFixed(0)}</b> / 1ステップ <b>${stepMsEma.toFixed(2)} ms</b> (dt=1/180, 1フレーム最大6ステップ)\n` +
-      `流体粒子 <b>${Nfluid.toLocaleString()}</b> + 境界粒子 ${(N - Nfluid).toLocaleString()} / 平均近傍 <b>${avgNb.toFixed(1)}</b>\n` +
-      `dx=${dx.toFixed(2)}m h=${h.toFixed(3)}m 粒子質量=${pmass.toFixed(0)}kg MLS=${S.mls ? 'ON' : 'OFF'}\n` +
-      `前方波 <b>${frontWaves.length}</b> 個 / 転覆判定: 姿勢 <b>${isInverted() ? '転覆' : '通常'}</b> / 水面接触 <b>${hullInContact() ? 'あり' : 'なし'}</b>（船体下端−水面 ${hullSurfaceClearance.toFixed(2)} m）\n` +
-      `難易度 <b>Lv ${diffLevel}/${maxDiffLevel()}</b> 進行 <b>${(diffT * 100).toFixed(0)}%</b>（上昇カーブは要素ごとに個別）\n` +
-      `実効値: 荒さ ${effRoughness().toFixed(2)} / 竜巻速さ ${effTornadoMul().toFixed(2)} / 距離倍率上限 ${effTornadoGapMul().toFixed(2)} / 吸い上げ ${effTornadoLift().toFixed(2)}\n` +
-      `　前方波 ${effFrontStrength().toFixed(2)} / 間隔 ${effFrontInterval().toFixed(1)}s / 乱雑さ ${effFrontChaos().toFixed(2)}`;
-  }
-  updateHint();
 }
 
 /* ================= input =================
@@ -2929,16 +2319,12 @@ function updateHud(dt) {
    ended, a fresh press anywhere (any mouse button, touch, or
    thrust key) returns to the ready screen — but that same held
    press does not then start the run; starting takes another fresh
-   press. Callers filter out
-   presses that belong to UI (mute / pause / settings buttons, the
-   open settings panel, the owner's unlock gestures) so those keep
-   their own jobs and never start, resume or leave game over by
-   accident. The もう一度 button also returns to the ready screen,
-   as before. */
-function panelOpen() { return $('panel').classList.contains('open'); }
+   press. Callers filter out presses that belong to UI (the mute /
+   pause buttons) so those keep their own jobs and never start,
+   resume or leave game over by accident. The もう一度 button also
+   returns to the ready screen, as before. */
 function pressStart(source) {
   initAudio();
-  if (panelOpen() && (paused || state !== 'run')) return;
   if (state === 'over') {
     /* Still showing the result: ignore the press entirely. It is
        not remembered, so holding it past the lock's expiry does
@@ -2948,7 +2334,6 @@ function pressStart(source) {
        added, so holding this press down cannot start the run —
        a fresh press on the ready screen does that (and thrusts). */
     restart();
-    updateHint();
     return;
   }
   if (paused) togglePause(); /* resume; clears held inputs, so add ours after */
@@ -2960,50 +2345,11 @@ function pressStart(source) {
     pressSources.add(source || 'press');
     syncPressing();
   }
-  updateHint();
 }
 function pressEnd(source) {
   if (source == null) pressSources.clear();
   else pressSources.delete(source);
   syncPressing();
-  updateHint();
-}
-function setSettingsUnlocked(v) {
-  settingsUnlocked = v;
-  $('stage').classList.toggle('settings-unlocked', v);
-}
-/* The owner unlock is deliberately awkward: the screen must be
-   stopped (before the start, paused, or after game over — i.e. play
-   is not progressing) and the gesture must be held for a full 2 s.
-   Callers only arm the hold while stopped, so a press that starts
-   during play never unlocks even if the game is paused while it is
-   still held; resuming play (or ending the gesture) before 2 s
-   cancels the hold. */
-const UNLOCK_HOLD_MS = 2000;
-function screenStopped() { return paused || state !== 'run'; }
-function unlockGestureAllowed() {
-  return S.display === 'public' && !settingsUnlocked && screenStopped();
-}
-let unlockHoldTimer = 0;
-function cancelUnlockHold() {
-  clearInterval(unlockHoldTimer);
-  unlockHoldTimer = 0;
-}
-function armUnlockHold(stillHeld, onUnlock) {
-  cancelUnlockHold();
-  const t0 = performance.now();
-  unlockHoldTimer = setInterval(() => {
-    if (!stillHeld() || !unlockGestureAllowed()) { cancelUnlockHold(); return; }
-    if (performance.now() - t0 >= UNLOCK_HOLD_MS) {
-      cancelUnlockHold();
-      setSettingsUnlocked(true);
-      if (onUnlock) onUnlock();
-    }
-  }, 50);
-}
-function inUnlockCorner(e) {
-  const r = $('stage').getBoundingClientRect();
-  return e.clientX >= r.right - 76 && e.clientY <= r.top + 76;
 }
 /* Press anywhere on the stage — canvas or HUD — and the game
    starts from the ready screen, or resumes if it is paused, on the
@@ -3012,10 +2358,8 @@ function inUnlockCorner(e) {
    mouse button counts (left, middle and right alike; the context
    menu and middle-click autoscroll are suppressed on the stage),
    as does touch. Presses that belong to UI controls are left to
-   those controls: the mute / pause / settings buttons and
-   anything inside the settings panel (while the panel is open a
-   press elsewhere does not start, resume or leave game over
-   either). The もう一度 button is the one exception after game
+   those controls: the mute / pause buttons. The もう一度 button
+   is the one exception after game
    over: its ordinary click returns to the ready screen, and a
    middle/right press on it — which produces no click — returns
    too, like a press anywhere else. Each mouse button is its own
@@ -3024,7 +2368,6 @@ function inUnlockCorner(e) {
 $('stage').addEventListener('pointerdown', e => {
   if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
   const t = e.target;
-  if (t.closest && t.closest('#panel, input, textarea, select, a, label')) return;
   if (t.closest && t.closest('button')) {
     if (state === 'over' && e.button !== 0 && t.closest('#btnRestart')) {
       e.preventDefault();
@@ -3032,54 +2375,17 @@ $('stage').addEventListener('pointerdown', e => {
     }
     return;
   }
-  if (panelOpen() && (paused || state !== 'run')) return;
-  /* a 2 s long press in the top-right corner while stopped is the
-     owner's unlock gesture; don't start/resume/leave game over
-     while it is held there (during play the corner accelerates
-     like anywhere, and a middle/right press there is an ordinary
-     press, not the gesture) */
-  if (e.button === 0 && unlockGestureAllowed() && inUnlockCorner(e)) return;
   e.preventDefault();
   try { $('stage').setPointerCapture(e.pointerId); } catch (err) { /* capture is best-effort */ }
   pressStart('pointer:' + e.pointerId + ':' + e.button);
 });
 /* Middle-click autoscroll and right-click drag defaults live on
    mousedown, not pointerdown: suppress them on the stage (the
-   context menu itself is suppressed below). The settings panel
-   keeps its ordinary mouse behaviour. */
+   context menu itself is suppressed below). */
 $('stage').addEventListener('mousedown', e => {
   if (e.button !== 1 && e.button !== 2) return;
-  const t = e.target;
-  if (t.closest && t.closest('#panel, input, textarea, select')) return;
   e.preventDefault();
 });
-/* Long-press unlock for touch devices (top-right corner, 2 s, only
-   while stopped). The click that follows the release is swallowed
-   so a long press over the mute/pause/settings buttons does not
-   also trigger them. */
-let cornerPointer = null, cornerX = 0, cornerY = 0, swallowClick = false;
-$('stage').addEventListener('pointerdown', e => {
-  if (e.button !== 0 || !unlockGestureAllowed() || !inUnlockCorner(e)) return;
-  cornerPointer = e.pointerId; cornerX = e.clientX; cornerY = e.clientY;
-  armUnlockHold(() => cornerPointer === e.pointerId, () => { swallowClick = true; });
-}, true);
-function cornerCancel(e) {
-  if (e.pointerId !== cornerPointer) return;
-  cancelUnlockHold();
-  cornerPointer = null;
-  if (swallowClick) setTimeout(() => { swallowClick = false; }, 600);
-}
-$('stage').addEventListener('pointermove', e => {
-  if (e.pointerId === cornerPointer &&
-      Math.hypot(e.clientX - cornerX, e.clientY - cornerY) > 14) cornerCancel(e);
-}, true);
-$('stage').addEventListener('pointerup', cornerCancel, true);
-$('stage').addEventListener('pointercancel', cornerCancel, true);
-$('stage').addEventListener('click', e => {
-  if (!swallowClick) return;
-  swallowClick = false;
-  e.preventDefault(); e.stopPropagation();
-}, true);
 window.addEventListener('pointerup', e => pressEnd('pointer:' + e.pointerId + ':' + e.button));
 window.addEventListener('pointercancel', e => {
   /* a cancel may not say which button it was: drop every press
@@ -3087,20 +2393,14 @@ window.addEventListener('pointercancel', e => {
   const prefix = 'pointer:' + e.pointerId + ':';
   for (const s of Array.from(pressSources)) if (s.startsWith(prefix)) pressSources.delete(s);
   syncPressing();
-  updateHint();
 });
 $('stage').addEventListener('contextmenu', e => e.preventDefault());
-let sKeyHeld = false;
-function isTypingTarget(t) {
-  return !!(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' ||
-    t.tagName === 'SELECT' || t.isContentEditable));
-}
 /* Ordinary keys all thrust while held — Space, Enter, arrows,
    letters, digits, punctuation, Shift — during play, and on the
    ready screen or while paused they start/resume on the way down
    and keep thrusting, exactly like a screen press. The exceptions
-   keep their existing jobs and never thrust: S (owner unlock
-   hold), M (mute), P (pause), R (explicit restart). Modifier-only
+   keep their existing jobs and never thrust: M (mute), P (pause),
+   R (explicit restart). S thrusts like any other letter. Modifier-only
    keys (Ctrl/Alt/Meta), Tab, Escape and the function keys are left
    to the browser/OS, as is any Ctrl/Alt/Meta combination. After
    game over — once the result-panel input lock has ended — any of
@@ -3111,7 +2411,7 @@ function isTypingTarget(t) {
    before or during the lock cannot activate it afterwards). R is
    likewise inert during the lock. */
 function isThrustKey(code) {
-  if (code === 'KeyS' || code === 'KeyM' || code === 'KeyP' || code === 'KeyR') return false;
+  if (code === 'KeyM' || code === 'KeyP' || code === 'KeyR') return false;
   return code === 'Space' || code === 'Enter' || code === 'NumpadEnter' ||
     code === 'ShiftLeft' || code === 'ShiftRight' ||
     code.startsWith('Arrow') ||
@@ -3119,24 +2419,11 @@ function isThrustKey(code) {
 }
 window.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return; /* browser/OS shortcuts */
-  const typing = isTypingTarget(e.target);
   /* remember held Space/Enter so a hold spanning game over can be
      tainted for the もう一度 button (see endRun) */
-  if (!typing && (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter')) {
+  if (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter') {
     activationKeysHeld.add(e.code);
   }
-  if (e.code === 'KeyS') {
-    /* owner unlock for the hidden settings button (not shown on
-       screen): S must be held for a full 2 s while the screen is
-       stopped — a short press, or pressing it during play, does
-       nothing, and S never restarts the game. */
-    if (!e.repeat && !typing && unlockGestureAllowed()) {
-      sKeyHeld = true;
-      armUnlockHold(() => sKeyHeld);
-    }
-    return;
-  }
-  if (typing) return; /* settings panel inputs keep their keys */
   const btn = e.target && e.target.closest ? e.target.closest('button') : null;
   const buttonKey = btn && (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter');
   if (e.repeat) {
@@ -3154,7 +2441,6 @@ window.addEventListener('keydown', e => {
     /* explicit restart: rebuild now and thrust while R stays held;
        inert while the game-over result is still being shown */
     if (overInputLocked()) return;
-    if (panelOpen()) return;
     if (paused) togglePause();
     initSim();
     pressStart('key:KeyR');
@@ -3173,7 +2459,6 @@ window.addEventListener('keydown', e => {
     }
     return;
   }
-  if (panelOpen() && (paused || state !== 'run')) return;
   e.preventDefault();
   pressStart('key:' + e.code); /* after game over: back to the ready screen */
 });
@@ -3187,7 +2472,6 @@ window.addEventListener('keyup', e => {
       restartBlockedKeysHeld.size === 0) {
     restartKeyClickBlocked = false;
   }
-  if (e.code === 'KeyS') { sKeyHeld = false; cancelUnlockHold(); }
 });
 window.addEventListener('blur', () => {
   /* a keyup/pointerup may never arrive after focus loss */
@@ -3199,17 +2483,14 @@ window.addEventListener('blur', () => {
      button; the ready screen and game over are left as they are.
      Resuming is the usual pause resume: press anywhere and hold. */
   if (state === 'run' && !paused) togglePause(true);
-  sKeyHeld = false;
-  cornerPointer = null;
-  cancelUnlockHold();
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && state === 'run' && !paused) togglePause(true);
 });
 function restart() {
-  /* backstop for every restart path (もう一度, the settings
-     panel's reset button, pressStart): while the game-over result
-     is still being shown, nothing returns to the ready screen */
+  /* backstop for every restart path (もう一度, pressStart): while
+     the game-over result is still being shown, nothing returns to
+     the ready screen */
   if (overInputLocked()) return;
   initAudio();
   initSim();
@@ -3241,7 +2522,6 @@ function togglePause(force) {
       AC.resume();
     }
   }
-  updateHint();
 }
 /* UI buttons blur after use so a following Space press thrusts /
    starts instead of re-triggering the focused button. */
@@ -3280,224 +2560,6 @@ $('btnRestart').addEventListener('click', e => {
   restart();
   e.currentTarget.blur();
 });
-$('btnReset').addEventListener('click', restart);
-$('btnSettings').addEventListener('click', e => {
-  /* in public mode the panel only opens after the owner unlock */
-  if (S.display === 'public' && !settingsUnlocked) return;
-  $('panel').inert = false;
-  $('panel').classList.add('open');
-  e.currentTarget.blur();
-});
-$('btnClosePanel').addEventListener('click', e => {
-  $('panel').classList.remove('open');
-  $('panel').inert = true;
-  e.currentTarget.blur();
-});
-
-/* ================= settings wiring ================= */
-$('presetSeg').addEventListener('click', e => {
-  const btn = e.target.closest('button[data-preset]');
-  if (!btn || btn.dataset.preset === S.preset) return;
-  S.preset = btn.dataset.preset;
-  for (const b of $('presetSeg').children) b.classList.toggle('active', b === btn);
-  initSim();
-});
-/* Public mode trims the screen down: HUD is distance / best / speed
-   only (difficulty, tornado gap, FPS stats and tips are hidden via
-   the .public-mode CSS) and the start subtitle is the one-line
-   control note. The other two modes keep the full HUD and text.
-   Public mode also hides the settings button (see the CSS above)
-   until the owner unlocks it for the session; the other modes
-   always show it. */
-function syncDisplayMode() {
-  const pub = S.display === 'public';
-  $('stage').classList.toggle('public-mode', pub);
-  $('stage').classList.toggle('settings-unlocked', settingsUnlocked);
-  $('readySubtitle').textContent = pub
-    ? 'ボタンを押し続けて加速'
-    : '竜巻から逃げて、できるだけ遠くへ。';
-  for (const b of $('displaySeg').children) b.classList.toggle('active', b.dataset.display === S.display);
-}
-$('displaySeg').addEventListener('click', e => {
-  const btn = e.target.closest('button[data-display]');
-  if (!btn) return;
-  S.display = btn.dataset.display;
-  /* returning to public mode re-locks the settings button; the
-     owner unlocks it again with the same gesture */
-  if (S.display === 'public') settingsUnlocked = false;
-  syncDisplayMode();
-});
-syncDisplayMode();
-$('mlsToggle').addEventListener('change', e => { S.mls = e.target.checked; });
-const SLIDERS = [];
-function bindSlider(id, outId, key, fmt, onChange, range) {
-  const el = $(id), out = $(outId);
-  const r = range || { min: parseFloat(el.min), max: parseFloat(el.max) };
-  const entry = { el, out, key, fmt, onChange, r };
-  SLIDERS.push(entry);
-  const toSlider = v => r.log
-    ? (v <= 0 ? 0 : clamp((Math.log(v) - Math.log(r.logMin)) / (Math.log(r.max) - Math.log(r.logMin)), 0, 1) * 1000)
-    : v;
-  const fromSlider = t => r.log
-    ? (t <= 0 ? 0 : Math.exp(Math.log(r.logMin) + (t / 1000) * (Math.log(r.max) - Math.log(r.logMin))))
-    : t;
-  entry.sync = () => { el.value = toSlider(S[key]); out.value = fmt(S[key]); };
-  entry.sync();
-  el.addEventListener('input', () => {
-    S[key] = clamp(fromSlider(parseFloat(el.value)), r.min, r.max);
-    out.value = fmt(S[key]);
-    if (onChange) onChange();
-  });
-  out.addEventListener('change', () => {
-    const v = parseFloat(out.value);
-    if (isFinite(v)) {
-      S[key] = clamp(v, r.min, r.max);
-      entry.sync();
-      if (onChange) onChange();
-    } else entry.sync();
-  });
-  return entry;
-}
-bindSlider('sThrust', 'vThrust', 'thrust', v => v.toFixed(1));
-bindSlider('sRepel', 'vRepel', 'repel', v => v.toFixed(2));
-bindSlider('sWaterForce', 'vWaterForce', 'waterForce', v => v.toFixed(2));
-bindSlider('sDrag', 'vDrag', 'drag', v => v.toFixed(2));
-bindSlider('sBounce', 'vBounce', 'bounce', v => v.toFixed(2));
-bindSlider('sTorque', 'vTorque', 'torque', v => v.toFixed(2));
-bindSlider('sVisc', 'vVisc', 'viscosity', v => v.toFixed(0), null, { min: 0, max: 3000, log: true, logMin: 5 });
-bindSlider('sH', 'vH', 'hRatio', v => v.toFixed(2), calibrate);
-bindSlider('sStiff', 'vStiff', 'stiffness', v => v.toFixed(0), null, { min: 50, max: 6000, log: true, logMin: 50 });
-bindSlider('sBuoy', 'vBuoy', 'buoyancy', v => v.toFixed(2));
-bindSlider('sMaxGap', 'vMaxGap', 'maxGap', v => v.toFixed(1));
-bindSlider('sStartGap', 'vStartGap', 'startGap', v => v.toFixed(1), () => {
-  if (state === 'ready') tornadoX = shipCenterX() - S.startGap;
-});
-bindSlider('sRender', 'vRender', 'renderR', v => v.toFixed(2));
-const diffMaxSlider = bindSlider('sDiffMaxDist', 'vDiffMaxDist', 'diffMaxDist', v => v.toFixed(0), () => {
-  S.diffMaxDist = clamp(Math.round(S.diffMaxDist / 100) * 100, 100, 3000);
-  diffMaxSlider.sync();
-  updateDifficulty();
-});
-bindSlider('sRough', 'vRough', 'roughness', v => v.toFixed(2));
-bindSlider('sRoughMax', 'vRoughMax', 'roughnessMax', v => v.toFixed(2));
-bindSlider('sTornado', 'vTornado', 'tornadoMul', v => v.toFixed(2));
-bindSlider('sTornadoMax', 'vTornadoMax', 'tornadoMulMax', v => v.toFixed(2));
-bindSlider('sTornadoGapMul', 'vTornadoGapMul', 'tornadoGapMul', v => v.toFixed(2));
-bindSlider('sTornadoGapMulMax', 'vTornadoGapMulMax', 'tornadoGapMulMax', v => v.toFixed(2));
-bindSlider('sTornadoLift', 'vTornadoLift', 'tornadoLift', v => v.toFixed(2));
-bindSlider('sTornadoLiftStep', 'vTornadoLiftStep', 'tornadoLiftStep', v => v.toFixed(2));
-bindSlider('sFrontWave', 'vFrontWave', 'frontWave', v => v.toFixed(2));
-bindSlider('sFrontWaveMax', 'vFrontWaveMax', 'frontWaveMax', v => v.toFixed(2));
-bindSlider('sFrontInterval', 'vFrontInterval', 'frontInterval', v => v.toFixed(1));
-bindSlider('sFrontIntervalMax', 'vFrontIntervalMax', 'frontIntervalMax', v => v.toFixed(1));
-bindSlider('sFrontChaos', 'vFrontChaos', 'frontChaos', v => v.toFixed(2));
-bindSlider('sFrontChaosMax', 'vFrontChaosMax', 'frontChaosMax', v => v.toFixed(2));
-function syncCurveSegs() {
-  document.querySelectorAll('.curve-seg').forEach(seg => {
-    const key = seg.dataset.curveKey;
-    for (const b of seg.children) b.classList.toggle('active', b.dataset.curve === S[key]);
-  });
-}
-syncCurveSegs();
-document.querySelectorAll('.curve-seg').forEach(seg => {
-  seg.addEventListener('click', e => {
-    const btn = e.target.closest('button[data-curve]');
-    if (!btn) return;
-    S[seg.dataset.curveKey] = btn.dataset.curve;
-    syncCurveSegs();
-    updateDifficulty();
-  });
-});
-
-function settingsSnapshot() {
-  const o = { preset: S.preset, mls: S.mls, display: S.display };
-  for (const k of CURVE_KEYS) o[k] = S[k];
-  for (const e of SLIDERS) o[e.key] = Math.round(S[e.key] * 1000) / 1000;
-  return o;
-}
-function applySettings(o) {
-  if (!o || typeof o !== 'object') return false;
-  let presetChanged = false;
-  if (PRESETS[o.preset] && o.preset !== S.preset) { S.preset = o.preset; presetChanged = true; }
-  if (typeof o.mls === 'boolean') S.mls = o.mls;
-  if (o.display === 'surface' || o.display === 'particles' || o.display === 'public') S.display = o.display;
-  /* legacy global curve applies to all six curved elements (the
-     tornado lift has no curve); per-element keys override it */
-  if (o.diffCurve === 'log' || o.diffCurve === 'linear' || o.diffCurve === 'exp') {
-    for (const k of CURVE_KEYS) S[k] = o.diffCurve;
-  }
-  for (const k of CURVE_KEYS) {
-    if (o[k] === 'log' || o[k] === 'linear' || o[k] === 'exp') S[k] = o[k];
-  }
-  /* old JSON predating the distance multiplier: fill its defaults
-     (initial 1, max level 6, exp rise) instead of keeping
-     whatever values happen to be set right now */
-  if (!isFinite(o.tornadoGapMul)) S.tornadoGapMul = DEFAULTS.tornadoGapMul;
-  if (!isFinite(o.tornadoGapMulMax)) S.tornadoGapMulMax = DEFAULTS.tornadoGapMulMax;
-  if (o.tornadoGapMulCurve !== 'log' && o.tornadoGapMulCurve !== 'linear' && o.tornadoGapMulCurve !== 'exp') {
-    S.tornadoGapMulCurve = DEFAULTS.tornadoGapMulCurve;
-  }
-  /* old JSON carrying capsizeContact (the retired particle-count
-     capsize threshold) is likewise ignored: splashdown is judged
-     against the water surface now, with no tunable threshold */
-  /* old JSON from when the tornado lift had a max-level value and
-     a rise curve: those keys (tornadoLiftMax / tornadoLiftCurve)
-     are simply ignored, and the per-100 m step is filled from the
-     default instead of keeping whatever is set right now */
-  if (!isFinite(o.tornadoLiftStep)) S.tornadoLiftStep = DEFAULTS.tornadoLiftStep;
-  for (const e of SLIDERS) {
-    if (isFinite(o[e.key])) S[e.key] = clamp(parseFloat(o[e.key]), e.r.min, e.r.max);
-    e.sync();
-  }
-  S.diffMaxDist = clamp(Math.round(S.diffMaxDist / 100) * 100, 100, 3000);
-  diffMaxSlider.sync();
-  syncCurveSegs();
-  updateDifficulty();
-  if (state === 'ready') tornadoX = shipCenterX() - S.startGap;
-  calibrate();
-  for (const b of $('presetSeg').children) b.classList.toggle('active', b.dataset.preset === S.preset);
-  syncDisplayMode();
-  $('mlsToggle').checked = S.mls;
-  if (presetChanged) initSim();
-  return true;
-}
-function settingsMsg(t) { $('settingsMsg').textContent = t; }
-$('btnCopySettings').addEventListener('click', async () => {
-  const json = JSON.stringify(settingsSnapshot());
-  $('settingsJson').value = json;
-  try {
-    await navigator.clipboard.writeText(json);
-    settingsMsg('設定JSONをコピーしました。');
-  } catch (e) {
-    $('settingsJson').select();
-    settingsMsg('下のJSONを選択しました。手動でコピーしてください。');
-  }
-});
-$('btnApplySettings').addEventListener('click', () => {
-  try {
-    const o = JSON.parse($('settingsJson').value);
-    settingsMsg(applySettings(o) ? '設定を適用しました。' : '設定として読めませんでした。');
-  } catch (e) { settingsMsg('JSONとして読めませんでした。貼り付け内容を確認してください。'); }
-});
-$('btnResetDefaults').addEventListener('click', () => {
-  applySettings(Object.assign({}, DEFAULTS));
-  settingsMsg('初期値に戻しました。');
-});
-const presetSlots = {};
-document.querySelectorAll('[data-slot-save]').forEach(btn => {
-  btn.addEventListener('click', () => {
-    presetSlots[btn.dataset.slotSave] = settingsSnapshot();
-    document.querySelector(`[data-slot-load="${btn.dataset.slotSave}"]`).disabled = false;
-    settingsMsg('プリセット ' + btn.dataset.slotSave + ' に保存しました。');
-  });
-});
-document.querySelectorAll('[data-slot-load]').forEach(btn => {
-  btn.addEventListener('click', () => {
-    const o = presetSlots[btn.dataset.slotLoad];
-    if (o) { applySettings(JSON.parse(JSON.stringify(o))); settingsMsg('プリセット ' + btn.dataset.slotLoad + ' を呼び出しました。'); }
-  });
-});
-
 /* ================= main loop ================= */
 let lastT = performance.now(), accumulator = 0;
 function frame(now) {
@@ -3505,11 +2567,9 @@ function frame(now) {
   let dtReal = (now - lastT) / 1000;
   lastT = now;
   if (dtReal > 0.1) dtReal = 0.1;
-  if (dtReal > 0) fpsEma = fpsEma * 0.92 + (1 / Math.max(dtReal, 1e-4)) * 0.08;
   if (!paused) {
     accumulator += Math.min(dtReal, 0.05);
     impactLevel = 0;
-    const t0 = performance.now();
     let steps = 0;
     while (accumulator >= DT && steps < 6) {
       stepPhysics(DT);
@@ -3517,10 +2577,6 @@ function frame(now) {
       steps++;
     }
     if (steps === 6) accumulator = 0;
-    if (steps > 0) {
-      const ms = (performance.now() - t0) / steps;
-      stepMsEma = stepMsEma === 0 ? ms : stepMsEma * 0.85 + ms * 0.15;
-    }
     /* impact feedback: splash sound + bow spray */
     if (impactLevel > 55 && state === 'run') {
       audioSplash(impactLevel / 900);
@@ -3586,77 +2642,6 @@ function frame(now) {
 initSim();
 requestAnimationFrame(frame);
 
-/* debug/verification hook (not part of the UI) */
-window.__voyage = {
-  get state() { return state; },
-  get pressing() { return pressing; },
-  get paused() { return paused; },
-  get distance() { return distance; },
-  get gap() { return shipCenterX() - tornadoX; },
-  tornadoGapMul,
-  get angleDeg() { return ship.angle * 180 / Math.PI; },
-  get speed() { return shipSpeed(); },
-  get particles() { return Nfluid; },
-  get fps() { return fpsEma; },
-  get stepMs() { return stepMsEma; },
-  get difficulty() { return diffLevel; },
-  get diffLevel() { return diffLevel; },
-  get maxDiffLevel() { return maxDiffLevel(); },
-  get diffProgress() { return diffT; },
-  get diffProgresses() {
-    const o = {};
-    for (const k of CURVE_KEYS) o[k] = curveProgress(S[k], diffT);
-    return o;
-  },
-  get effParams() {
-    return {
-      roughness: effRoughness(), tornadoMul: effTornadoMul(), tornadoGapMul: effTornadoGapMul(),
-      tornadoLift: effTornadoLift(),
-      tornadoWidthScale: tornadoWidthScale(effTornadoLift()),
-      tornadoLiftOffset: tornadoLiftOffset(effTornadoLift()),
-      frontWave: effFrontStrength(), frontInterval: effFrontInterval(), frontChaos: effFrontChaos(),
-    };
-  },
-  setDistance(m) { distance = m; updateDifficulty(); },
-  get settings() { return settingsSnapshot(); },
-  get inverted() { return isInverted(); },
-  get hullContact() { return hullInContact(); },
-  get surfaceContact() { return hullSurfaceContact; },
-  get surfaceClearance() { return hullSurfaceClearance; },
-  get surfaceHeight() { return hullSurfaceHeight; },
-  get frontWaves() { return frontWaves.length; },
-  get shipX() { return shipCenterX(); },
-  get shipY() { return shipCenterY(); },
-  get shipMinY() { return Math.min(ship.sy, ship.by); },
-  get recovery() { return recoveryActive; },
-  get overInputLocked() { return overInputLocked(); },
-  get overInputLock() { return overLockTimer; },
-  get blowAway() { return blowActive; },
-  get blowProgress() { return blowActive ? clamp(blowT / blowDur, 0, 1) : 0; },
-  get shipScreenX() { return X(shipCenterX()); },
-  get camTravel() { return totalShift + camX; },
-  get shipScreenY() { return Y(shipCenterY()); },
-  get viewW() { return viewW; },
-  get viewH() { return cssH; },
-  spawnFrontWave,
-  setShip(o) {
-    o = o || {};
-    const cx = o.x != null ? o.x : shipCenterX();
-    const cy = o.y != null ? o.y : shipCenterY();
-    const a = o.angle || 0;
-    const hx = Math.cos(a) * SHIP_L / 2, hy = Math.sin(a) * SHIP_L / 2;
-    ship.sx = cx - hx; ship.bx = cx + hx;
-    ship.sy = cy - hy; ship.by = cy + hy;
-    const om = o.omega || 0;
-    ship.svx = (o.vx || 0) + om * hy; ship.svy = (o.vy || 0) - om * hx;
-    ship.bvx = (o.vx || 0) - om * hy; ship.bvy = (o.vy || 0) + om * hx;
-    ship.angle = a; capsizeTimer = 0; blowActive = false; blowDone = false;
-    if (o.run) { state = 'run'; $('readyTitle').classList.add('hidden'); }
-  },
-  applySettings,
-  press(v) { if (v) pressStart('debug'); else pressEnd('debug'); },
-  restart,
-};
 </script>
 </body>
 </html>
