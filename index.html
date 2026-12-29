@@ -431,19 +431,26 @@
           </div>
         </div>
         </div>
-        <p class="diff-param">竜巻の吸い上げ（倍率、0で吸い上げなし）</p>
+        <p class="diff-param">竜巻の距離倍率の上限（船から20mで最大）</p>
         <div class="diff-pair">
-        <div class="slider-row"><label>初期値<input class="num" type="number" id="vTornadoLift" step="any" aria-label="竜巻の吸い上げの初期値"></label>
-          <input type="range" id="sTornadoLift" min="0" max="8" step="0.01"></div>
-        <div class="slider-row"><label>最高レベル値<input class="num" type="number" id="vTornadoLiftMax" step="any" aria-label="竜巻の吸い上げの最高レベル値"></label>
-          <input type="range" id="sTornadoLiftMax" min="0" max="8" step="0.01"></div>
+        <div class="slider-row"><label>初期値<input class="num" type="number" id="vTornadoGapMul" step="any" aria-label="竜巻の距離倍率の上限の初期値"></label>
+          <input type="range" id="sTornadoGapMul" min="0" max="10" step="0.01"></div>
+        <div class="slider-row"><label>最高レベル値<input class="num" type="number" id="vTornadoGapMulMax" step="any" aria-label="竜巻の距離倍率の上限の最高レベル値"></label>
+          <input type="range" id="sTornadoGapMulMax" min="0" max="10" step="0.01"></div>
         <div class="curve-row"><span class="curve-label">上昇カーブ</span>
-          <div class="seg curve-seg" data-curve-key="tornadoLiftCurve" role="group" aria-label="竜巻の吸い上げの上昇カーブ">
+          <div class="seg curve-seg" data-curve-key="tornadoGapMulCurve" role="group" aria-label="竜巻の距離倍率の上限の上昇カーブ">
             <button data-curve="log">対数的</button>
             <button data-curve="linear" class="active">比例的</button>
             <button data-curve="exp">乗数的</button>
           </div>
         </div>
+        </div>
+        <p class="diff-param">竜巻の吸い上げ（倍率、0で吸い上げなし・上限なし）</p>
+        <div class="diff-pair">
+        <div class="slider-row"><label>竜巻の吸い上げ（初期値）<input class="num" type="number" id="vTornadoLift" step="any" aria-label="竜巻の吸い上げ（初期値）"></label>
+          <input type="range" id="sTornadoLift" min="0" max="8" step="0.01"></div>
+        <div class="slider-row"><label>竜巻の吸い上げ（100m毎の上昇値）<input class="num" type="number" id="vTornadoLiftStep" step="any" aria-label="竜巻の吸い上げ（100m毎の上昇値）"></label>
+          <input type="range" id="sTornadoLiftStep" min="0" max="2" step="0.01"></div>
         </div>
         <p class="diff-param">前方波の強さ（0で停止）</p>
         <div class="diff-pair">
@@ -487,9 +494,6 @@
           </div>
         </div>
         </div>
-        <h3>転覆判定</h3>
-        <div class="slider-row"><label>転覆着水の接触しきい値（粒子数換算）<input class="num" type="number" id="vCapsizeContact" step="any" aria-label="転覆着水の接触しきい値の数値"></label>
-          <input type="range" id="sCapsizeContact" min="0" max="30" step="0.5"></div>
         <h3>設定の保存・共有</h3>
         <div class="btn-row">
           <button id="btnCopySettings">設定をコピー</button>
@@ -523,45 +527,66 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const lerp = (a, b, t) => a + (b - a) * t;
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/* Baseline adopted verbatim from the user's tuning JSON (the balance
+/* Baseline adopted from the user's tuning JSON (the balance
    they are happy with; "初期値に戻す" returns exactly here):
    {"preset":"low","mls":false,"display":"public","roughnessCurve":"log",
-    "tornadoMulCurve":"exp","tornadoLiftCurve":"linear","frontWaveCurve":"linear",
-    "frontIntervalCurve":"exp","frontChaosCurve":"linear","thrust":10,"repel":2,
-    "waterForce":4,"drag":4,"bounce":5,"torque":5,"viscosity":500,"hRatio":2,
+    "tornadoMulCurve":"linear","tornadoGapMulCurve":"exp",
+    "frontWaveCurve":"linear",
+    "frontIntervalCurve":"exp","frontChaosCurve":"log","thrust":10,"repel":2,
+    "waterForce":4,"drag":2,"bounce":5,"torque":5,"viscosity":500,"hRatio":2,
     "stiffness":1000,"buoyancy":4,"maxGap":20,"startGap":20,"renderR":1,
     "diffMaxDist":1000,"roughness":0,"roughnessMax":4,"tornadoMul":1,
-    "tornadoMulMax":1.5,"tornadoLift":0,"tornadoLiftMax":3,"frontWave":0,
+    "tornadoMulMax":1,"tornadoGapMul":1,"tornadoGapMulMax":8,"tornadoLift":0.5,
+    "tornadoLiftStep":0.1,"frontWave":0,
     "frontWaveMax":8,"frontInterval":6,"frontIntervalMax":4,"frontChaos":0,
-    "frontChaosMax":1,"capsizeContact":10}
+    "frontChaosMax":1}
    Difficulty is distance-based: the level rises every 100 m
    (0-99 m = Lv0, 100 m = Lv1, ...) and caps at diffMaxDist.
-   Each of the six difficulty parameters has an initial value
+   Six of the difficulty parameters have an initial value
    (the old single-value keys, so old JSON still loads as the
-   initial value), a max-level value (*Max keys), and its own
-   rise curve (*Curve keys; in the baseline roughness is 'log',
-   tornado speed and front-wave interval are 'exp', the rest 'linear'). The live value interpolates between
-   initial and max along that element's own curve. Old JSON with a
-   single global diffCurve applies it to all six elements; an
-   element's own *Curve key takes priority over the global one.
-   tornadoLift is the multiplier on the tornado's particle
-   suction/updraft; 1 reproduces the original behaviour. */
-const CURVE_KEYS = ['roughnessCurve', 'tornadoMulCurve', 'tornadoLiftCurve',
+   initial value), a max-level value (*Max keys), and their own
+   rise curve (*Curve keys; in the baseline roughness and
+   front-wave chaos are 'log', the distance-multiplier cap and
+   front-wave interval are 'exp', the rest 'linear'). The live
+   value interpolates between initial and max along that
+   element's own curve. Old JSON with a single global diffCurve
+   applies it to all six elements; an element's own *Curve key
+   takes priority over the global one.
+   tornadoLift is the exception: it has no max-level value and
+   no rise curve. Its live value is the initial value plus
+   tornadoLiftStep for every 100 m travelled, with no cap, so it
+   keeps scaling past diffMaxDist (baseline 0.5 + 0.1 per 100 m:
+   1.5 at 1000 m, 2.5 at 2000 m, 3.5 at 3000 m). It is the
+   multiplier on the tornado's particle suction/updraft; 1
+   reproduces the original behaviour. Old JSON carrying
+   tornadoLiftMax / tornadoLiftCurve loads with those keys
+   ignored and tornadoLiftStep filled from the default.
+   Capsize splashdown is judged against the estimated water
+   surface (see updateHullSurfaceContact), not by counting
+   particles touching the hull, so there is no capsizeContact
+   parameter any more: old JSON carrying it loads with the key
+   ignored, and it is not written back out in settings JSON.
+   tornadoGapMul is the cap on the distance multiplier below:
+   it scales 1 -> 8 with difficulty, so early on distance adds
+   nothing and at max level a 20 m gap makes the tornado 8x as
+   fast. Old JSON without the tornadoGapMul keys loads with
+   those defaults (1 / 8 / exp) filled in. */
+const CURVE_KEYS = ['roughnessCurve', 'tornadoMulCurve', 'tornadoGapMulCurve',
   'frontWaveCurve', 'frontIntervalCurve', 'frontChaosCurve'];
 const DEFAULTS = {
   preset: 'low', mls: false, display: 'public',
   thrust: 10, repel: 2, waterForce: 4,
-  drag: 4, bounce: 5, torque: 5,
+  drag: 2, bounce: 5, torque: 5,
   viscosity: 500, hRatio: 2, stiffness: 1000,
   buoyancy: 4, renderR: 1, maxGap: 20, startGap: 20,
   diffMaxDist: 1000,
   roughness: 0, roughnessMax: 4, roughnessCurve: 'log',
-  tornadoMul: 1, tornadoMulMax: 1.5, tornadoMulCurve: 'exp',
-  tornadoLift: 0, tornadoLiftMax: 3, tornadoLiftCurve: 'linear',
+  tornadoMul: 1, tornadoMulMax: 1, tornadoMulCurve: 'linear',
+  tornadoGapMul: 1, tornadoGapMulMax: 8, tornadoGapMulCurve: 'exp',
+  tornadoLift: 0.5, tornadoLiftStep: 0.1,
   frontWave: 0, frontWaveMax: 8, frontWaveCurve: 'linear',
   frontInterval: 6, frontIntervalMax: 4, frontIntervalCurve: 'exp',
-  frontChaos: 0, frontChaosMax: 1, frontChaosCurve: 'linear',
-  capsizeContact: 10,
+  frontChaos: 0, frontChaosMax: 1, frontChaosCurve: 'log',
 };
 const S = Object.assign({}, DEFAULTS);
 /* diffLevel: integer level from distance. diffT: raw progress
@@ -570,7 +595,10 @@ let diffLevel = 0, diffT = 0;
 function maxDiffLevel() { return Math.max(1, Math.round(S.diffMaxDist / 100)); }
 function curveProgress(curve, t) {
   if (curve === 'log') return Math.log1p(9 * t) / Math.log(10);
-  if (curve === 'exp') return (Math.exp(3 * t) - 1) / (Math.exp(3) - 1);
+  /* exp coefficient 2 (not 3): at t=0.5 this gives ~26.9%, roughly
+     mirroring the log curve's ~74.0%, so the two bend by a similar
+     amount in opposite directions instead of exp jumping late. */
+  if (curve === 'exp') return (Math.exp(2 * t) - 1) / (Math.exp(2) - 1);
   return t;
 }
 function updateDifficulty() {
@@ -582,13 +610,51 @@ function effParam(initial, max, curveKey) {
 }
 function effRoughness() { return effParam(S.roughness, S.roughnessMax, 'roughnessCurve'); }
 function effTornadoMul() { return effParam(S.tornadoMul, S.tornadoMulMax, 'tornadoMulCurve'); }
-/* Distance-proportional tornado speed multiplier: 1x at gap 0 m,
-   1.5x at 10 m, 2x at 20 m, capped at 2x beyond 20 m (and 1x if
-   the tornado is somehow ahead of the ship). This replaces the old
-   near-gap easing and the rubber-band catch-up, so the two never
-   stack; the hard position cap below still applies. */
-function tornadoGapMul(gap) { return 1 + clamp(gap, 0, 20) / 20; }
-function effTornadoLift() { return effParam(S.tornadoLift, S.tornadoLiftMax, 'tornadoLiftCurve'); }
+function effTornadoGapMul() {
+  return effParam(S.tornadoGapMul, S.tornadoGapMulMax, 'tornadoGapMulCurve');
+}
+/* Distance tornado speed multiplier, exponential in the gap:
+   the gap is normalised over 0-20 m and run through the 'exp'
+   curve (coefficient 2, as for difficulty), so the multiplier
+   stays near 1 while the tornado is close and climbs ever faster
+   as the ship pulls away, reaching the difficulty-scaled cap
+   (effTornadoGapMul: 1 at Lv0, 8 at max level) at 20 m and
+   holding there beyond (and 1x if the tornado is somehow ahead
+   of the ship). At max level that is ~2.88x at 10 m, 8x at 20 m.
+   The hard position cap in the tornado motion still applies. */
+function tornadoGapMul(gap) {
+  return 1 + (effTornadoGapMul() - 1) * curveProgress('exp', clamp(gap, 0, 20) / 20);
+}
+/* The one uncapped difficulty element: initial value plus the
+   per-100 m step for every 100 m travelled, ignoring diffMaxDist,
+   so it scales without limit (and the tornado keeps widening
+   with it). */
+function effTornadoLift() {
+  return S.tornadoLift + S.tornadoLiftStep * Math.max(0, Math.floor(distance / 100));
+}
+/* Drawn width scale of the tornado (funnel + underwater vortex
+   column), driven by the live lift value. Calibrated so that at
+   the starting lift of 0.5 the scale is 0.55 -- the thickness the
+   funnel had at lift 0 before the width was doubled -- while the
+   widening rate stays 0.5 per unit of lift, so it still fattens
+   at the same pace as the lift scales up (1.05 at lift 1.5,
+   1.55 at lift 2.5). Height is not scaled by this. The funnel's
+   base half-width is 0.85 * this scale. */
+function tornadoWidthScale(lift) {
+  return 0.30 + 0.50 * lift;
+}
+/* How far right of tornadoX the particle suction/updraft centre
+   sits. It tracks the funnel's drawn base half-width
+   (0.85 * width scale) plus a small constant, so as the lift --
+   and with it the funnel -- grows, the plume's origin moves
+   forward in proportion and stays just outside the funnel's
+   right foot, matching the picture. At the starting lift of 0.5
+   this is ~0.74 m, just outside the narrowed foot. Only the
+   force centre moves; lift strength, falloff, capture and gap
+   maths are unchanged. */
+function tornadoLiftOffset(lift) {
+  return 0.27 + 0.85 * tornadoWidthScale(lift);
+}
 function effFrontStrength() { return effParam(S.frontWave, S.frontWaveMax, 'frontWaveCurve'); }
 function effFrontInterval() { return effParam(S.frontInterval, S.frontIntervalMax, 'frontIntervalCurve'); }
 function effFrontChaos() { return effParam(S.frontChaos, S.frontChaosMax, 'frontChaosCurve'); }
@@ -721,16 +787,138 @@ let blowActive = false, blowT = 0, blowDur = 2, blowDone = false;
 let blowX0 = 0, blowY0 = 0, blowAngle0 = 0, blowTheta0 = 0, blowR0 = 1.6;
 let blowOffX = 0, blowRise = 18, blowFlingX = 12, blowPrevX = 0, blowPrevY = 0;
 let blowFinalX = 0, blowFinalY = 0, blowFinalA = 0;
-let hullContact = 0, hullContactEma = 0, physStep = 0;
+let physStep = 0;
 /* latched while the ship is sunk deep and being floated back up */
 let recoveryActive = false;
 const frontWaves = [];
 let frontWaveTimer = 2.4;
 /* Capsized posture: stern point well ahead of the bow point. Game over
-   needs this AND hull-water contact at the same time, so an airborne
-   flip that recovers before splashdown is safe. */
+   needs this AND contact with the water surface at the same time, so
+   an airborne flip that recovers before splashdown is safe.
+   Splashdown is judged against the surface itself, not by counting
+   particles touching the hull: the surface height around the ship is
+   estimated from the particles with the same bulk-water criteria the
+   drawn surface profile uses (computeSurface: rho >= 420, so an
+   isolated spray droplet, which carries only its self-density, never
+   raises the surface), plus a small neighbour count so a tiny spray
+   clump cannot either. Heights are binned across a span extending
+   well to each side of the hull, median-filtered and smoothed like
+   the drawn profile, which removes any narrow spray spike that
+   survived. The height under the hull is then read from the water
+   BESIDE the ship -- the median bin height on each side, outside the
+   zone the hull capsule itself pushes aside, interpolated across the
+   hull -- because the hull excavates a trench in the bins directly
+   under it, and reading those would put the "surface" up to a metre
+   below the sea the ship is visibly floating on. A local bin height
+   higher than that side profile (a crest breaking over the hull)
+   still counts, with a small allowance for water piled up by the
+   hull itself. Contact is the hull capsule's underside (the
+   stern-bow segment lowered by HULL_R) reaching that surface height,
+   sampled along the segment. At the ship's normal riding height the
+   capsule underside sits a few decimetres above the estimated
+   surface centre line (the drawn hull bottom, or the deck when
+   inverted, and the surface particles' discs already overlap there),
+   so the entry margin covers that offset: floating inverted counts
+   as in contact, while a ship still clearly airborne does not.
+   Contact then holds until the underside is clearly clear of the
+   surface again (hysteresis): the ship bobs and the estimated height
+   flickers as water sloshes around the hull, and neither should
+   break up a splashdown that has already happened. */
 function isInverted() { return (ship.sx - ship.bx) > SHIP_L * 0.5; }
-function hullInContact() { return hullContactEma >= S.capsizeContact; }
+let hullSurfaceContact = false;
+let hullSurfaceClearance = Infinity; /* underside minus surface height, m */
+let hullSurfaceHeight = DEPTH - 0.18;
+const capSurfBins = new Float32Array(64), capSurfTmp = new Float32Array(64);
+const capSurfValid = new Uint8Array(64);
+function updateHullSurfaceContact() {
+  const binW = 0.25;
+  const hx0 = Math.min(ship.sx, ship.bx), hx1 = Math.max(ship.sx, ship.bx);
+  const x0 = hx0 - 3.2, x1 = hx1 + 3.2;
+  const nb = Math.min(64, Math.max(3, Math.ceil((x1 - x0) / binW) + 1));
+  for (let b = 0; b < nb; b++) { capSurfBins[b] = -999; capSurfValid[b] = 0; }
+  for (let i = 0; i < Nfluid; i++) {
+    if (rho[i] < 420 || nCount[i] < 3 || py[i] > DEPTH + 3.2 || py[i] < 0.5) continue;
+    const b = ((px[i] - x0) / binW) | 0;
+    if (b < 0 || b >= nb) continue;
+    if (py[i] > capSurfBins[b]) capSurfBins[b] = py[i];
+  }
+  /* fill gaps by interpolation between valid bins (edges extend the
+     nearest valid height; no valid bin at all -- e.g. the ship blown
+     clear of the domain -- falls back to the nominal surface) */
+  let firstValid = -1, lastValid = -1;
+  for (let b = 0; b < nb; b++) if (capSurfBins[b] > -100) {
+    capSurfValid[b] = 1;
+    if (firstValid < 0) firstValid = b;
+    lastValid = b;
+  }
+  if (firstValid < 0) {
+    for (let b = 0; b < nb; b++) capSurfBins[b] = DEPTH - 0.18;
+  } else {
+    for (let b = 0; b < firstValid; b++) capSurfBins[b] = capSurfBins[firstValid];
+    for (let b = lastValid + 1; b < nb; b++) capSurfBins[b] = capSurfBins[lastValid];
+    let b = firstValid;
+    while (b < lastValid) {
+      let e = b + 1;
+      while (capSurfBins[e] < -100) e++;
+      for (let k = b + 1; k < e; k++) {
+        capSurfBins[k] = lerp(capSurfBins[b], capSurfBins[e], (k - b) / (e - b));
+      }
+      b = e;
+    }
+  }
+  /* median filter + smoothing, as in computeSurface */
+  capSurfTmp.set(capSurfBins.subarray(0, nb));
+  for (let b = 1; b < nb - 1; b++) {
+    const a = capSurfTmp[b - 1], c = capSurfTmp[b], d = capSurfTmp[b + 1];
+    capSurfBins[b] = a < c ? (c < d ? c : (a < d ? d : a)) : (a < d ? a : (c < d ? d : c));
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    capSurfTmp.set(capSurfBins.subarray(0, nb));
+    for (let b = 0; b < nb; b++) {
+      const a = capSurfTmp[Math.max(0, b - 1)], c = capSurfTmp[Math.min(nb - 1, b + 1)];
+      capSurfBins[b] = (a + capSurfTmp[b] * 2 + c) / 4;
+    }
+  }
+  const localSurfaceAt = x => {
+    const f = clamp((x - x0) / binW, 0, nb - 1);
+    const b = Math.min(nb - 2, Math.floor(f));
+    return lerp(capSurfBins[b], capSurfBins[b + 1], f - b);
+  };
+  /* reference heights beside the hull, clear of the trench it digs:
+     median of the valid bins in each side zone */
+  const sideHeight = (zoneLo, zoneHi) => {
+    const vals = [];
+    for (let b = 0; b < nb; b++) {
+      const cx = x0 + (b + 0.5) * binW;
+      if (capSurfValid[b] && cx >= zoneLo && cx <= zoneHi) vals.push(capSurfBins[b]);
+    }
+    if (!vals.length) return null;
+    vals.sort((a, b) => a - b);
+    return vals[vals.length >> 1];
+  };
+  const leftH = sideHeight(hx0 - 3.0, hx0 - 0.95);
+  const rightH = sideHeight(hx1 + 0.95, hx1 + 3.0);
+  const leftX = hx0 - 1.975, rightX = hx1 + 1.975;
+  const sideSurfaceAt = x => {
+    if (leftH == null && rightH == null) return DEPTH - 0.18;
+    if (leftH == null) return rightH;
+    if (rightH == null) return leftH;
+    return lerp(leftH, rightH, clamp((x - leftX) / (rightX - leftX), 0, 1));
+  };
+  let minClearance = Infinity, heightAtMin = DEPTH - 0.18;
+  for (let k = 0; k <= 16; k++) {
+    const t = k / 16;
+    const x = lerp(ship.sx, ship.bx, t), y = lerp(ship.sy, ship.by, t);
+    const surf = Math.max(sideSurfaceAt(x), localSurfaceAt(x) - 0.15);
+    const clearance = (y - HULL_R) - surf;
+    if (clearance < minClearance) { minClearance = clearance; heightAtMin = surf; }
+  }
+  hullSurfaceClearance = minClearance;
+  hullSurfaceHeight = heightAtMin;
+  hullSurfaceContact = hullSurfaceContact ? minClearance <= 0.54 : minClearance <= 0.36;
+  return hullSurfaceContact;
+}
+function hullInContact() { return hullSurfaceContact; }
 let milestoneNext = 100;
 const ship = { sx: 0, sy: 0, bx: 0, by: 0, svx: 0, svy: 0, bvx: 0, bvy: 0, angle: 0, omega: 0, fracS: 0, fracB: 0 };
 let impactLevel = 0, impactX = 0, impactY = 0;
@@ -776,7 +964,8 @@ function initSim() {
   simTime = 0; elapsed = 0; distance = 0; totalShift = 0;
   capsizeTimer = 0; overTimer = -1; milestoneNext = 100;
   blowActive = false; blowT = 0; blowDone = false;
-  hullContact = 0; hullContactEma = 0; recoveryActive = false;
+  hullSurfaceContact = false; hullSurfaceClearance = Infinity;
+  hullSurfaceHeight = DEPTH - 0.18; recoveryActive = false;
   frontWaves.length = 0; frontWaveTimer = 2.4;
   state = 'ready'; clearPressSources(); clearOverInputLock();
   camX = shipCenterX() + 3.2;
@@ -975,10 +1164,13 @@ function stepPhysics(dt) {
      Centred exactly on tornadoX, the lifted plume trailed to the left
      of the drawn funnel (the tornado keeps moving right while particles
      take time to rise), so it looked detached from the funnel's base.
-     Shifting only the force centre right by this much puts the plume
-     back under the funnel. Strength and falloff shape are unchanged,
-     and tornadoX itself (gap, capture, drawing) is not moved. */
-  const liftX = tornadoX + 1.2;
+     Shifting only the force centre right puts the plume back under
+     the funnel; the shift grows in proportion to the lift value
+     (tornadoLiftOffset tracks the funnel's drawn base half-width),
+     so the plume keeps rising from the funnel's foot as the funnel
+     widens. Strength and falloff shape are unchanged, and tornadoX
+     itself (gap, capture, drawing) is not moved. */
+  const liftX = tornadoX + tornadoLiftOffset(liftEff);
   for (let i = 0; i < Nfluid; i++) {
     const dxT = px[i] - liftX;
     if (dxT > -7 && dxT < 7 && py[i] < 9.5) {
@@ -1096,7 +1288,7 @@ function stepPhysics(dt) {
        with the rise speed capped so surfacing is a float-up, not a
        catapult. Only active deep down (or while the recovery latch is
        on), never in normal sailing. An inverted ship floated back up
-       this way still capsizes on water contact, as usual. */
+       this way still capsizes on surface contact, as usual. */
     {
       const sinkDepth = (DEPTH - 2.1) - y;
       if (sinkDepth > 0 || recoveryActive) {
@@ -1236,7 +1428,6 @@ function stepPhysics(dt) {
     const shedR = HULL_R + 0.24 * repel;            /* deck-clearing zone */
     const spd = Math.max(0, shipSpeed());
     let dSvx = 0, dSvy = 0, dBvx = 0, dBvy = 0;     /* capped return impulse */
-    let contactRaw = 0;   /* bulk-weighted water particles touching the hull */
     for (let i = 0; i < Nfluid; i++) {
       const rx = px[i] - midx, ry = py[i] - midy;
       if (rx < -3.4 || rx > 3.4 || ry < -3.4 || ry > 3.4) continue;
@@ -1247,11 +1438,6 @@ function stepPhysics(dt) {
       const d2 = ddx * ddx + ddy * ddy;
       if (d2 < 1e-9) continue;
       const d = Math.sqrt(d2);
-      /* contact for the capsize rule: bulk water only, so one droplet
-         (self-density only, bulk weight ~0.16) cannot kill the ship */
-      /* radius grows a little with repel: strong hull repulsion pushes
-         particles out of a tight radius and would hide real contact */
-      if (d < Math.min(0.95, HULL_R + 0.3 + 0.1 * repel)) contactRaw += clamp((rho[i] / RHO0 - 0.30) / 0.32, 0, 1);
       if (d >= shedR) continue;
       const nx = ddx / d, ny = ddy / d;
       const topside = nx * upx + ny * upy > 0.35;
@@ -1320,8 +1506,9 @@ function stepPhysics(dt) {
     dSvy = clamp(dSvy, -capY, capY); dBvy = clamp(dBvy, -capY, capY);
     ship.svx += dSvx; ship.svy += dSvy;
     ship.bvx += dBvx; ship.bvy += dBvy;
-    hullContact = contactRaw;
-    hullContactEma += (contactRaw - hullContactEma) * (1 - Math.exp(-dt / 0.05));
+    /* capsize splashdown follows the surface estimate, refreshed
+       here once the hull has settled for this step */
+    updateHullSurfaceContact();
   }
 
   /* ---- tornado motion, score, recycling, game over ---- */
@@ -1353,8 +1540,10 @@ function stepPhysics(dt) {
         frontWaveTimer = Math.max(0.4, effFrontInterval() * jitter);
       } else frontWaveTimer = 0.5;
     }
-    /* Capsize = inverted posture AND hull-water contact, sustained
-       briefly. Airborne flips are safe until splashdown. */
+    /* Capsize = inverted posture AND hull contact with the water
+       surface (updateHullSurfaceContact), sustained briefly.
+       Airborne flips are safe until splashdown; spray alone,
+       however much of it touches the hull, never capsizes. */
     ship.angle = Math.atan2(ship.by - ship.sy, ship.bx - ship.sx);
     if (isInverted() && hullInContact()) {
       capsizeTimer += dt;
@@ -1495,7 +1684,7 @@ let cssW = 960, cssH = 600, dpr = 1, camX = 23.2, scale = 32, viewW = 30, surfac
 const spray = [], debris = [], rainDrops = [], stars = [], clouds = [];
 for (let i = 0; i < 170; i++) stars.push({ x: rnd(), y: rnd() * 0.55, r: 0.6 + rnd() * 1.4, tw: rnd() * 6.28 });
 for (let i = 0; i < 9; i++) clouds.push({ x: rnd() * 70, y: 0.04 + rnd() * 0.2, w: 130 + rnd() * 220, sp: 0.5 + rnd() });
-for (let i = 0; i < 46; i++) debris.push({ a: rnd() * 6.28, t: rnd(), r: 0.7 + rnd() * 0.9, sp: 2.4 + rnd() * 2.6 });
+for (let i = 0; i < 64; i++) debris.push({ a: rnd() * 6.28, t: rnd(), r: 0.7 + rnd() * 0.9, sp: 2.4 + rnd() * 2.6 });
 for (let i = 0; i < 150; i++) rainDrops.push({ x: rnd(), y: rnd(), v: 0.7 + rnd() * 0.6 });
 let lightning = 0, boltPts = null;
 
@@ -1634,20 +1823,39 @@ function drawSky(dt) {
 function drawTornado(dt) {
   const tx = tornadoX;
   if (X(tx) < -cssW * 0.4 || X(tx) > cssW * 1.4) return;
-  const baseY = DEPTH - 0.25, topY = 12.9;
-  const centerAt = t => tx - 1.15 * t + Math.sin(simTime * 2.1 + t * 5.2) * 0.34 * t;
-  const halfAt = t => (0.85 + 2.9 * Math.pow(t, 1.35)) * (0.55 + 0.25 * effTornadoLift());
+  const baseY = DEPTH - 0.25;
+  /* The funnel runs off the top of the screen: its drawn top sits
+     a few metres above the screen's top edge (the world y where
+     Y(y) = 0), whatever the aspect ratio, so the column always
+     pierces the frame instead of ending mid-sky. The profile is
+     parameterised by height above the base in units of the old
+     funnel height (8.25 m; u = 1 at the old mouth): below u = 1
+     the shape is exactly the old one, and above it the widening,
+     lean and sway continue with diminishing slope, so the column
+     keeps flaring gently into the storm cloud instead of
+     ballooning on tall (portrait) screens. */
+  const screenTopY = DEPTH + (cssH * surfaceFrac) / scale;
+  const topY = screenTopY + 3;
+  const topHgt = topY - baseY;
+  const uAt = y => (y - baseY) / 8.25;
+  const leanAt = u => u <= 1 ? u : 1 + 0.5 * Math.log(u);
+  const flareAt = u => u <= 1 ? Math.pow(u, 1.35)
+    : 1 + (1.35 / 1.2) * (1 - Math.exp(-1.2 * (u - 1)));
+  const centerAt = u => tx - 1.15 * leanAt(u)
+    + Math.sin(simTime * 2.1 + u * 5.2) * 0.34 * leanAt(u);
+  const wScale = tornadoWidthScale(effTornadoLift());
+  const halfAt = u => (0.85 + 2.9 * flareAt(u)) * wScale;
   /* funnel silhouette */
   ctx.beginPath();
-  const SEG = 26;
+  const SEG = clamp(Math.round(26 * topHgt / 8.25), 26, 72);
   for (let i = 0; i <= SEG; i++) {
-    const t = i / SEG, y = lerp(baseY, topY, t);
-    const sx = X(centerAt(t) - halfAt(t)), sy = Y(y);
+    const y = lerp(baseY, topY, i / SEG), u = uAt(y);
+    const sx = X(centerAt(u) - halfAt(u)), sy = Y(y);
     if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
   }
   for (let i = SEG; i >= 0; i--) {
-    const t = i / SEG, y = lerp(baseY, topY, t);
-    ctx.lineTo(X(centerAt(t) + halfAt(t)), Y(y));
+    const y = lerp(baseY, topY, i / SEG), u = uAt(y);
+    ctx.lineTo(X(centerAt(u) + halfAt(u)), Y(y));
   }
   ctx.closePath();
   const fg = ctx.createLinearGradient(0, Y(topY), 0, Y(baseY));
@@ -1655,12 +1863,13 @@ function drawTornado(dt) {
   fg.addColorStop(0.6, 'rgba(130,165,185,0.26)');
   fg.addColorStop(1, 'rgba(185,215,228,0.30)');
   ctx.fillStyle = fg; ctx.fill();
-  /* swirl bands */
+  /* swirl bands, at the old spacing per metre of height */
   ctx.lineWidth = Math.max(1.4, scale * 0.05);
-  for (let i = 0; i < 22; i++) {
-    const t = i / 22, y = lerp(baseY + 0.25, topY - 0.5, t);
-    const cxp = X(centerAt(t)), hw = halfAt(t) * scale;
-    const phase = simTime * (4.6 - t * 1.6) + i * 1.35;
+  const NB = clamp(Math.round(22 * topHgt / 8.25), 22, 88);
+  for (let i = 0; i < NB; i++) {
+    const y = lerp(baseY + 0.25, topY - 0.5, i / NB), u = uAt(y);
+    const cxp = X(centerAt(u)), hw = halfAt(u) * scale;
+    const phase = simTime * (4.6 - 1.6 * Math.min(u, 1.75)) + u * 29.7;
     const off = Math.sin(phase) * hw * 0.36;
     const a = 0.10 + 0.16 * (0.5 + 0.5 * Math.cos(phase));
     ctx.strokeStyle = `rgba(215,236,246,${a.toFixed(3)})`;
@@ -1672,30 +1881,37 @@ function drawTornado(dt) {
   ctx.fillStyle = 'rgba(200,224,236,0.75)';
   for (const d of debris) {
     d.a += dt * d.sp * (1.6 - d.t);
-    const y = lerp(baseY + 0.3, topY - 1.2, d.t);
-    const rx = halfAt(d.t) * d.r;
-    const sx = X(centerAt(d.t) + Math.cos(d.a) * rx);
+    const y = baseY + 0.3 + d.t * (topHgt - 1.5), u = uAt(y);
+    const rx = halfAt(u) * d.r;
+    const sx = X(centerAt(u) + Math.cos(d.a) * rx);
     const sy = Y(y) + Math.sin(d.a) * scale * 0.16;
     const sz = 1.4 + d.t * 2.2;
     ctx.fillRect(sx - sz / 2, sy - sz / 2, sz, sz * 0.7);
   }
-  /* storm cloud cap */
-  const capX = X(centerAt(1)), capY = Y(topY + 0.35);
+  /* storm cloud cap at the top edge of the screen: the puffs hang
+     into the frame from above, covering where the funnel exits.
+     Spread and puff width follow the funnel's half-width at that
+     height, so the cap keeps covering it as the lift grows. */
+  const uCap = uAt(screenTopY + 0.1);
+  const capX = X(centerAt(uCap)), capY = Y(screenTopY + 0.1);
+  const halfTop = halfAt(uCap);
   ctx.fillStyle = 'rgba(10,28,44,0.94)';
   for (let k = 0; k < 7; k++) {
-    const ex = capX + (k - 3) * scale * 1.15;
+    const ex = capX + (k - 3) * scale * halfTop * 0.26;
     const ey = capY + Math.sin(k * 1.9 + 1) * scale * 0.22;
     ctx.beginPath();
-    ctx.ellipse(ex, ey, scale * (1.5 + hash1(k * 7 + 3) * 0.9), scale * 0.62, 0, 0, 6.283);
+    ctx.ellipse(ex, ey, scale * halfTop * (0.30 + hash1(k * 7 + 3) * 0.14), scale * 0.85, 0, 0, 6.283);
     ctx.fill();
   }
-  /* base spray ring */
+  /* base spray ring: radius follows the funnel's base half-width
+     so the spray stays at the funnel's foot as it widens */
+  const sprayR = halfAt(0) + 0.55;
   ctx.fillStyle = 'rgba(205,235,246,0.35)';
   for (let k = 0; k < 9; k++) {
     const a = simTime * 3.4 + k * 0.7;
-    const sx = X(tx + Math.cos(a) * (1.1 + 0.4 * Math.sin(a * 2)));
+    const sx = X(tx + Math.cos(a) * (sprayR + 0.4 * Math.sin(a * 2)));
     const sy = Y(baseY + 0.12 + Math.abs(Math.sin(a * 1.7)) * 0.4);
-    ctx.beginPath(); ctx.ellipse(sx, sy, scale * 0.34, scale * 0.1, 0, 0, 6.283); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(sx, sy, scale * 0.34 * Math.min(1.6, wScale), scale * 0.1, 0, 0, 6.283); ctx.fill();
   }
 }
 
@@ -1712,7 +1928,7 @@ function drawTornadoUnderwater() {
   const topY = DEPTH + 0.02;
   /* world y of the screen's bottom edge, overshot a little */
   const botY = DEPTH - (cssH * (1 - surfaceFrac)) / scale - 0.6;
-  const halfBase = 0.85 * (0.55 + 0.25 * effTornadoLift());
+  const halfBase = 0.85 * tornadoWidthScale(effTornadoLift());
   const centerAtU = u => tx - 0.35 * u * u + Math.sin(simTime * 1.6 + u * 5.0) * 0.20 * u;
   const halfAtU = u => halfBase * (1 + 0.85 * u) + 0.22 * u
     + Math.sin(simTime * 2.3 + u * 9.0) * 0.05 * u;
@@ -2693,9 +2909,9 @@ function updateHud(dt) {
       `FPS <b>${fpsEma.toFixed(0)}</b> / 1ステップ <b>${stepMsEma.toFixed(2)} ms</b> (dt=1/180, 1フレーム最大6ステップ)\n` +
       `流体粒子 <b>${Nfluid.toLocaleString()}</b> + 境界粒子 ${(N - Nfluid).toLocaleString()} / 平均近傍 <b>${avgNb.toFixed(1)}</b>\n` +
       `dx=${dx.toFixed(2)}m h=${h.toFixed(3)}m 粒子質量=${pmass.toFixed(0)}kg MLS=${S.mls ? 'ON' : 'OFF'}\n` +
-      `前方波 <b>${frontWaves.length}</b> 個 / 転覆接触 <b>${hullContactEma.toFixed(1)}</b> / しきい値 ${S.capsizeContact}\n` +
+      `前方波 <b>${frontWaves.length}</b> 個 / 転覆判定: 姿勢 <b>${isInverted() ? '転覆' : '通常'}</b> / 水面接触 <b>${hullInContact() ? 'あり' : 'なし'}</b>（船体下端−水面 ${hullSurfaceClearance.toFixed(2)} m）\n` +
       `難易度 <b>Lv ${diffLevel}/${maxDiffLevel()}</b> 進行 <b>${(diffT * 100).toFixed(0)}%</b>（上昇カーブは要素ごとに個別）\n` +
-      `実効値: 荒さ ${effRoughness().toFixed(2)} / 竜巻速さ ${effTornadoMul().toFixed(2)} / 吸い上げ ${effTornadoLift().toFixed(2)}\n` +
+      `実効値: 荒さ ${effRoughness().toFixed(2)} / 竜巻速さ ${effTornadoMul().toFixed(2)} / 距離倍率上限 ${effTornadoGapMul().toFixed(2)} / 吸い上げ ${effTornadoLift().toFixed(2)}\n` +
       `　前方波 ${effFrontStrength().toFixed(2)} / 間隔 ${effFrontInterval().toFixed(1)}s / 乱雑さ ${effFrontChaos().toFixed(2)}`;
   }
   updateHint();
@@ -3166,15 +3382,16 @@ bindSlider('sRough', 'vRough', 'roughness', v => v.toFixed(2));
 bindSlider('sRoughMax', 'vRoughMax', 'roughnessMax', v => v.toFixed(2));
 bindSlider('sTornado', 'vTornado', 'tornadoMul', v => v.toFixed(2));
 bindSlider('sTornadoMax', 'vTornadoMax', 'tornadoMulMax', v => v.toFixed(2));
+bindSlider('sTornadoGapMul', 'vTornadoGapMul', 'tornadoGapMul', v => v.toFixed(2));
+bindSlider('sTornadoGapMulMax', 'vTornadoGapMulMax', 'tornadoGapMulMax', v => v.toFixed(2));
 bindSlider('sTornadoLift', 'vTornadoLift', 'tornadoLift', v => v.toFixed(2));
-bindSlider('sTornadoLiftMax', 'vTornadoLiftMax', 'tornadoLiftMax', v => v.toFixed(2));
+bindSlider('sTornadoLiftStep', 'vTornadoLiftStep', 'tornadoLiftStep', v => v.toFixed(2));
 bindSlider('sFrontWave', 'vFrontWave', 'frontWave', v => v.toFixed(2));
 bindSlider('sFrontWaveMax', 'vFrontWaveMax', 'frontWaveMax', v => v.toFixed(2));
 bindSlider('sFrontInterval', 'vFrontInterval', 'frontInterval', v => v.toFixed(1));
 bindSlider('sFrontIntervalMax', 'vFrontIntervalMax', 'frontIntervalMax', v => v.toFixed(1));
 bindSlider('sFrontChaos', 'vFrontChaos', 'frontChaos', v => v.toFixed(2));
 bindSlider('sFrontChaosMax', 'vFrontChaosMax', 'frontChaosMax', v => v.toFixed(2));
-bindSlider('sCapsizeContact', 'vCapsizeContact', 'capsizeContact', v => v.toFixed(1));
 function syncCurveSegs() {
   document.querySelectorAll('.curve-seg').forEach(seg => {
     const key = seg.dataset.curveKey;
@@ -3204,13 +3421,30 @@ function applySettings(o) {
   if (PRESETS[o.preset] && o.preset !== S.preset) { S.preset = o.preset; presetChanged = true; }
   if (typeof o.mls === 'boolean') S.mls = o.mls;
   if (o.display === 'surface' || o.display === 'particles' || o.display === 'public') S.display = o.display;
-  /* legacy global curve applies to all six; per-element keys override it */
+  /* legacy global curve applies to all six curved elements (the
+     tornado lift has no curve); per-element keys override it */
   if (o.diffCurve === 'log' || o.diffCurve === 'linear' || o.diffCurve === 'exp') {
     for (const k of CURVE_KEYS) S[k] = o.diffCurve;
   }
   for (const k of CURVE_KEYS) {
     if (o[k] === 'log' || o[k] === 'linear' || o[k] === 'exp') S[k] = o[k];
   }
+  /* old JSON predating the distance multiplier: fill its defaults
+     (initial 1, max level 6, exp rise) instead of keeping
+     whatever values happen to be set right now */
+  if (!isFinite(o.tornadoGapMul)) S.tornadoGapMul = DEFAULTS.tornadoGapMul;
+  if (!isFinite(o.tornadoGapMulMax)) S.tornadoGapMulMax = DEFAULTS.tornadoGapMulMax;
+  if (o.tornadoGapMulCurve !== 'log' && o.tornadoGapMulCurve !== 'linear' && o.tornadoGapMulCurve !== 'exp') {
+    S.tornadoGapMulCurve = DEFAULTS.tornadoGapMulCurve;
+  }
+  /* old JSON carrying capsizeContact (the retired particle-count
+     capsize threshold) is likewise ignored: splashdown is judged
+     against the water surface now, with no tunable threshold */
+  /* old JSON from when the tornado lift had a max-level value and
+     a rise curve: those keys (tornadoLiftMax / tornadoLiftCurve)
+     are simply ignored, and the per-100 m step is filled from the
+     default instead of keeping whatever is set right now */
+  if (!isFinite(o.tornadoLiftStep)) S.tornadoLiftStep = DEFAULTS.tornadoLiftStep;
   for (const e of SLIDERS) {
     if (isFinite(o[e.key])) S[e.key] = clamp(parseFloat(o[e.key]), e.r.min, e.r.max);
     e.sync();
@@ -3376,14 +3610,20 @@ window.__voyage = {
   },
   get effParams() {
     return {
-      roughness: effRoughness(), tornadoMul: effTornadoMul(), tornadoLift: effTornadoLift(),
+      roughness: effRoughness(), tornadoMul: effTornadoMul(), tornadoGapMul: effTornadoGapMul(),
+      tornadoLift: effTornadoLift(),
+      tornadoWidthScale: tornadoWidthScale(effTornadoLift()),
+      tornadoLiftOffset: tornadoLiftOffset(effTornadoLift()),
       frontWave: effFrontStrength(), frontInterval: effFrontInterval(), frontChaos: effFrontChaos(),
     };
   },
   setDistance(m) { distance = m; updateDifficulty(); },
   get settings() { return settingsSnapshot(); },
   get inverted() { return isInverted(); },
-  get hullContact() { return hullContactEma; },
+  get hullContact() { return hullInContact(); },
+  get surfaceContact() { return hullSurfaceContact; },
+  get surfaceClearance() { return hullSurfaceClearance; },
+  get surfaceHeight() { return hullSurfaceHeight; },
   get frontWaves() { return frontWaves.length; },
   get shipX() { return shipCenterX(); },
   get shipY() { return shipCenterY(); },
