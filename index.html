@@ -116,7 +116,8 @@
   .milestone {
     position: absolute; top: 18%; left: 50%; transform: translate(-50%, 0);
     z-index: 6; pointer-events: none; opacity: 0;
-    font-size: clamp(22px, 5vw, 34px); font-weight: 800; color: #ffe9bd;
+    font-size: clamp(30px, 7vw, 48px); font-weight: 800; color: #ffe9bd;
+    text-align: center; width: min(94vw, 720px);
     text-shadow: 0 2px 20px rgba(0,0,0,.6); letter-spacing: .06em;
   }
   .milestone.show { animation: mile 1.8s ease-out forwards; }
@@ -166,8 +167,10 @@
   }
   .ready-title.hidden { opacity: 0; }
 
-  /* public mode: keep the screen to distance / best / speed only
+  /* public mode: keep the screen to distance / best only (no speed
+     readout; the flag's streaming shows the speed instead)
      (including no capsize warning bubble in the centre) */
+  .stage.public-mode .hud-speed,
   .stage.public-mode .hud-diff,
   .stage.public-mode .gap-meter,
   .stage.public-mode .stats-chip,
@@ -314,7 +317,7 @@
       <div class="hud hud-tl">
         <div class="dist-label">距離</div>
         <div class="dist-value"><span id="hudDist">0</span><small>m</small></div>
-        <div class="hud-sub">ベスト <span id="hudBest">0</span> m　速度 <span id="hudSpeed">0.0</span> m/s</div>
+        <div class="hud-sub">ベスト <span id="hudBest">0</span> m<span class="hud-speed">　速度 <span id="hudSpeed">0.0</span> m/s</span></div>
         <div class="hud-sub hud-diff">難易度 <span id="hudDiff">Lv 0　次レベルまで 100 m</span></div>
         <div class="gap-meter">
           <div class="gap-label" id="gapLabel">竜巻まで 20 m</div>
@@ -324,7 +327,7 @@
 
       <div class="hud hud-tr">
         <button class="icon-btn" id="btnMute" aria-label="音のオン・オフ">音 ON</button>
-        <button class="icon-btn" id="btnPause" aria-label="一時停止">止める</button>
+        <button class="icon-btn" id="btnPause" aria-label="一時停止">一時停止</button>
         <button class="icon-btn" id="btnSettings" aria-label="設定を開く">設定</button>
       </div>
 
@@ -683,7 +686,7 @@ let capsizeTimer = 0, overTimer = -1, overReason = '';
    while the tab is hidden), so it can never expire before the
    panel is actually on screen. Physics and balance are untouched;
    this only gates the transition out of the game-over state. */
-const GO_PANEL_FADE = 0.35, GO_INPUT_GRACE = 0.9;
+const GO_PANEL_FADE = 0.35, GO_INPUT_GRACE = 0.4;
 let overLockTimer = 0;
 /* A pointer / Space / Enter press on the もう一度 button that began
    during the lock can still produce a click when it is released
@@ -1358,9 +1361,11 @@ function stepPhysics(dt) {
       if (capsizeTimer > 0.08) endRun('転覆した');
     } else capsizeTimer = Math.max(0, capsizeTimer - dt * 3);
   } else if (state === 'over') {
-    /* while the captured ship is being flung away the funnel drifts
-       only slowly, so it stays in frame as the ship exits */
-    tornadoX += (blowActive ? 0.85 : 2.2) * dt;
+    /* game over does not change the storm's speed: the tornado
+       keeps travelling at exactly its in-play speed (same formula
+       as the run branch above) and passes the wreck by */
+    const gap = shipCenterX() - tornadoX;
+    tornadoX += 3.0 * effTornadoMul() * tornadoGapMul(gap) * dt;
   }
   if (blowActive) updateBlowAway(dt);
 
@@ -2243,20 +2248,31 @@ function drawShip() {
   if (!wrecked) {
     /* mast + furled sail + flag */
     ctx.strokeStyle = '#4a2f1a'; ctx.lineWidth = 0.07;
-    ctx.beginPath(); ctx.moveTo(0.95, 0.4); ctx.lineTo(0.95, 2.55); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0.95, 0.4); ctx.lineTo(0.95, 2.68); ctx.stroke();
     ctx.lineWidth = 0.05;
     ctx.beginPath(); ctx.moveTo(0.95, 0.78); ctx.lineTo(-0.15, 1.28); ctx.stroke();
     ctx.fillStyle = '#e8ddc8';
     ctx.beginPath();
     ctx.moveTo(0.92, 0.82); ctx.lineTo(-0.1, 1.3); ctx.lineTo(0.05, 1.06); ctx.lineTo(0.9, 0.66);
     ctx.closePath(); ctx.fill();
-    const flutter = Math.sin(simTime * 11) * 0.09 + Math.sin(simTime * 17.3) * 0.05;
-    const wind = clamp(0.4 + Math.abs(shipSpeed()) * 0.14, 0.4, 1.25);
+    /* red triangular pennant as a speedometer, a little larger
+       than the old rectangular flag: at 0 m/s its tip droops
+       slightly to the right of the mast; as speed rises toward
+       10 m/s the tip swings continuously left and lifts until, at
+       10 m/s and beyond, it streams fully to the left. The
+       flutter grows with speed too (a lazy sway at rest, a hard
+       snap at full speed), so both the pennant's direction and
+       its liveliness read as speed. */
+    const ft = clamp(shipSpeed(), 0, 10) / 10;
+    const flutter = (Math.sin(simTime * 11) * 0.09 + Math.sin(simTime * 17.3 + 1.7) * 0.05)
+      * (0.2 + 0.9 * ft);
+    const tipX = 0.95 + lerp(0.38, -1.0, ft);
+    const tipY = lerp(2.24, 2.54, ft) + flutter;
     ctx.fillStyle = '#d8553f';
     ctx.beginPath();
-    ctx.moveTo(0.95, 2.55);
-    ctx.quadraticCurveTo(0.95 - 0.34 * wind, 2.52 + flutter, 0.95 - 0.62 * wind, 2.42 + flutter * 1.6);
-    ctx.quadraticCurveTo(0.95 - 0.3 * wind, 2.36 + flutter * 0.6, 0.95, 2.34);
+    ctx.moveTo(0.95, 2.68);
+    ctx.quadraticCurveTo(0.95 + lerp(0.26, -0.52, ft), lerp(2.52, 2.68, ft) + flutter * 0.6, tipX, tipY);
+    ctx.quadraticCurveTo(0.95 + lerp(0.14, -0.5, ft), lerp(2.3, 2.42, ft) + flutter * 0.4, 0.95, 2.34);
     ctx.closePath(); ctx.fill();
   } else {
     /* snapped mast: splintered stump, the fallen top half lying
@@ -2374,9 +2390,11 @@ function drawEffects(dt) {
     ctx.beginPath(); ctx.arc(X(p.x), Y(p.y), Math.max(1.2, p.r * scale), 0, 6.283); ctx.fill();
   }
   ctx.globalAlpha = 1;
-  /* rain */
+  /* rain: intensity follows the tornado's distance either way, so
+     after game over the rain thins out as the storm passes by and
+     recedes to the right, instead of staying at full strength */
   const gap = shipCenterX() - tornadoX;
-  const rainI = clamp((11 - gap) / 11, 0, 1);
+  const rainI = clamp((11 - Math.abs(gap)) / 11, 0, 1);
   if (rainI > 0.03 && !reducedMotion) {
     ctx.strokeStyle = `rgba(190,220,238,${(0.34 * rainI).toFixed(3)})`;
     ctx.lineWidth = 1.2;
@@ -2491,15 +2509,28 @@ function initAudio() {
   thrustNoiseGain = AC.createGain(); thrustNoiseGain.gain.value = 0;
   mkNoise().connect(tnFilter); tnFilter.connect(thrustNoiseGain); thrustNoiseGain.connect(masterGain);
   AC._noiseBuf = noiseBuf;
+  /* white noise for the splash spray (the buffer above is heavily
+     low-passed by construction, too muffled for water droplets) */
+  const whiteBuf = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate);
+  const wdata = whiteBuf.getChannelData(0);
+  for (let i = 0; i < wdata.length; i++) wdata[i] = Math.random() * 2 - 1;
+  AC._whiteBuf = whiteBuf;
 }
 function audioUpdate(dt) {
   if (!AC) return;
   const t = AC.currentTime;
   const gap = shipCenterX() - tornadoX;
-  const closeness = clamp(1.12 - gap / 23, 0, 1);
-  /* tornado wind kept at about half its former level; the
-     distance-driven swell itself is unchanged */
-  const windVol = (state === 'ready' ? 0.35 : 1) * Math.pow(closeness, 1.5) * 0.25 + 0.008;
+  /* distance either way: after game over the tornado passes the
+     wreck and recedes to the right, and the wind fades out with it
+     (the result screen ends up near-silent) instead of staying at
+     full volume. In play the gap is always positive, so the
+     distance-driven swell is unchanged; restarting resets the gap
+     and the normal level returns. Mute / pause silencing unchanged. */
+  const closeness = clamp(1.12 - Math.abs(gap) / 23, 0, 1);
+  /* tornado wind a touch louder (~26% up), same distance curve
+     and post-game-over fade-out as before */
+  const windVol = (state === 'ready' ? 0.35 : 1) * Math.pow(closeness, 1.5) * 0.315
+    + (state === 'over' ? 0.010 * closeness : 0.010);
   windGain.gain.setTargetAtTime(paused ? 0 : windVol, t, 0.18);
   windFilter.frequency.setTargetAtTime(360 + closeness * 980 + Math.sin(simTime * 0.7) * 60, t, 0.25);
   const thrusting = pressing && state === 'run' && !paused;
@@ -2511,18 +2542,32 @@ function audioUpdate(dt) {
 }
 function audioSplash(strength) {
   if (!AC || paused || splashCooldown > 0) return;
-  splashCooldown = 0.16;
+  splashCooldown = 0.35;
   const t = AC.currentTime;
-  const src = AC.createBufferSource(); src.buffer = AC._noiseBuf;
-  src.playbackRate.value = 1.6 + Math.random() * 0.7;
-  const f = AC.createBiquadFilter(); f.type = 'bandpass';
-  f.frequency.value = 900 + Math.random() * 700; f.Q.value = 0.8;
-  const g = AC.createGain();
   const vol = clamp(strength, 0.02, 0.3);
-  g.gain.setValueAtTime(vol, t);
-  g.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+  const inten = vol / 0.3; /* 0..1, how hard the hull hit */
+  /* One single splash sound, wave-like rather than a slap: a lone
+     noise source through a low-pass filter whose cutoff and gain
+     swell up gently and then recede, like water washing in and
+     pulling back. No sharp attack, no low thump, no droplet
+     blips. Rounded further: the cutoff ceiling sits well lower
+     (peak ~720-1320 Hz instead of ~1050-2000 Hz), the filter
+     resonance and playback rate drop a little, the attack is
+     slightly slower, and the peak gain is ~20% smaller. */
+  const attack = 0.09 + inten * 0.06;
+  const dur = 0.65 + inten * 0.4;
+  const src = AC.createBufferSource(); src.buffer = AC._whiteBuf;
+  src.playbackRate.value = 0.56 + Math.random() * 0.12;
+  const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.4;
+  f.frequency.setValueAtTime(320 + Math.random() * 90, t);
+  f.frequency.exponentialRampToValueAtTime(720 + inten * 480 + Math.random() * 120, t + attack + 0.08);
+  f.frequency.exponentialRampToValueAtTime(260 + Math.random() * 60, t + dur);
+  const g = AC.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol * 0.56, t + attack);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
   src.connect(f); f.connect(g); g.connect(masterGain);
-  src.start(t, Math.random() * 1.2); src.stop(t + 0.36);
+  src.start(t, Math.random() * 1.2); src.stop(t + dur + 0.03);
 }
 function audioCreak(strength) {
   if (!AC || paused || creakCooldown > 0) return;
@@ -2610,7 +2655,7 @@ const capsizeWarn = $('capsizeWarn');
 let capsizeWarnText = '';
 function updateHud(dt) {
   /* blinking centre prompt while paused mid-run, however the pause
-     started (止める button, hidden tab, lost window focus); it is
+     started (一時停止 button, hidden tab, lost window focus); it is
      synced here every frame so resuming, returning to the ready
      screen or game over all hide it, and it never shows on the
      ready / game-over screens */
@@ -2658,7 +2703,7 @@ function updateHud(dt) {
 
 /* ================= input =================
    A fresh press anywhere on the screen starts the game from the
-   ready screen, and — while paused with the 止める button — resumes
+   ready screen, and — while paused with the 一時停止 button — resumes
    the run from where it stopped; in both cases the game moves at
    the moment the press goes down and that same held press keeps
    thrusting, no re-press needed. After game over, input is first
@@ -2934,7 +2979,7 @@ window.addEventListener('blur', () => {
   activationKeysHeld.clear();
   restartBlockedKeysHeld.clear();
   /* losing window focus (another window/app takes over, not just a
-     hidden tab) pauses a run in progress, exactly like the 止める
+     hidden tab) pauses a run in progress, exactly like the 一時停止
      button; the ready screen and game over are left as they are.
      Resuming is the usual pause resume: press anywhere and hold. */
   if (state === 'run' && !paused) togglePause(true);
@@ -2961,7 +3006,8 @@ function toggleMute() {
 }
 function togglePause(force) {
   paused = force === true ? true : !paused;
-  $('btnPause').textContent = paused ? '再開' : '止める';
+  $('btnPause').textContent = paused ? '再開' : '一時停止';
+  $('btnPause').setAttribute('aria-label', paused ? '再開' : '一時停止');
   clearPressSources();
   /* pausing silences everything (wind, thrust and any one-shot still
      ringing): suspend the whole context and drop the loop gains, so
