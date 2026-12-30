@@ -221,12 +221,15 @@ const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matc
    keeps scaling past diffMaxDist (0.5 + 0.1 per 100 m: 1.5 at
    1000 m, 2.5 at 2000 m, 3.5 at 3000 m). It is the multiplier
    on the tornado's particle suction/updraft.
-   capsizeAngle is the capsize-posture threshold in degrees of
-   ship tilt from upright (see isInverted); 140 is the value
-   this build ships with. Capsize also needs the posture +
-   surface contact to hold continuously for capsizeTime
-   seconds (0.6 here); breaking either condition resets the
-   timer to zero (no accumulation).
+   Capsize splashdown is judged against the estimated water
+   surface (see updateHullSurfaceContact), not by counting
+   particles touching the hull. capsizeAngle is the
+   capsize-posture threshold in degrees of ship tilt from
+   upright (see isInverted); 140 is the value this build ships
+   with. Capsize also needs the posture + surface contact to
+   hold continuously for capsizeTime seconds (0.6 here);
+   breaking either condition resets the timer to zero (no
+   accumulation).
    The force the water exerts on the ship is split in two:
    bodyForce (1.1 here, scaling the sampled bulk-water forces --
    forward resistance, heave damping, planing lift and the wave
@@ -238,8 +241,15 @@ const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matc
    button is held (dragReleased 4 / dragPressed 2); there is no
    underwater term, so the same values apply above and below
    the surface. Thrust is split in two (thrustWater 10 /
-   thrustAir 5) by the hysteresis contact judgement capsize
-   uses, hullInContact.
+   thrustAir 5) by whether the stern alone is below the
+   estimated surface (see sternUnderwater); the bow touching
+   the water does not count. Capsize still uses whole-hull
+   surface contact.
+   velOverwriteLimit (4.0 here) caps how much faster one hull
+   point may fall than the other before the velocity overwrite
+   trims the excess (see velOverwriteTarget below): 0 would
+   equalise vy outright, larger values let more differential
+   fall through.
    tornadoGapMul is the cap on the distance multiplier below:
    it scales 1 -> 8 with difficulty, so early on distance adds
    nothing and at max level a 20 m gap makes the tornado 8x as
@@ -248,7 +258,8 @@ const S = {
   thrustWater: 10, thrustAir: 5, repel: 2, bodyForce: 1.1, collisionForce: 1.4,
   dragReleased: 4, dragPressed: 2, bounce: 4, torque: 3,
   viscosity: 500, hRatio: 2, stiffness: 1000,
-  buoyancy: 4, capsizeAngle: 140, capsizeTime: 0.6, renderR: 1, maxGap: 20, startGap: 20,
+  buoyancy: 4, capsizeAngle: 140, capsizeTime: 0.6, velOverwriteLimit: 4.0,
+  renderR: 1, maxGap: 20, startGap: 20,
   diffMaxDist: 1000,
   roughness: 0, roughnessMax: 4, roughnessCurve: 'log',
   tornadoMul: 1, tornadoMulMax: 1, tornadoMulCurve: 'linear',
@@ -328,12 +339,11 @@ function effFrontStrength() { return effParam(S.frontWave, S.frontWaveMax, 'fron
 function effFrontInterval() { return effParam(S.frontInterval, S.frontIntervalMax, 'frontIntervalCurve'); }
 function effFrontChaos() { return effParam(S.frontChaos, S.frontChaosMax, 'frontChaosCurve'); }
 const DOMAIN_W = 52, DEPTH = 4.9, RHO0 = 1000, GRAV = 9.81;
-/* Ship-only terminal fall speed (m/s): each point mass's gravity
-   fades linearly to zero as its own downward speed approaches this,
-   so a fast-falling bow is no longer slammed down ever harder.
-   Rising points feel full gravity; buoyancy and the SPH particles'
-   gravity are unchanged. */
-const FALL_TERMINAL = 14;
+/* Ship gravity has no fall-speed attenuation and is never
+   redistributed between the points: each point mass always
+   feels the full GRAV however fast it is falling. The bow-slam
+   mitigation is instead the velocity overwrite tied to the
+   rigid distance constraint (see velOverwriteTarget below). */
 const DT = 1 / 180;
 const SHIP_L = 3.2, SHIP_M = 90, HULL_R = 0.34;
 
@@ -434,8 +444,10 @@ function clearOverInputLock() {
   restartBlockedKeysHeld.clear();
   syncRestartLockUI();
 }
-/* Tornado-capture blow-away: a purely presentational scripted flight
-   that starts only after the capture game over is already decided.
+/* Tornado blow-away: a purely presentational scripted flight
+   that starts only after the game over is already decided --
+   either at the capture itself, or, after a capsize, when the
+   tornado later reaches the wreck (same capture distance).
    It never feeds back into capture judgement, score or balance. */
 let blowActive = false, blowT = 0, blowDur = 2, blowDone = false;
 let blowX0 = 0, blowY0 = 0, blowAngle0 = 0, blowTheta0 = 0, blowR0 = 1.6;
@@ -449,8 +461,8 @@ let frontWaveTimer = 2.4;
 /* Capsized posture: the ship's tilt from upright (the stern->bow
    axis against horizontal, 0 = upright, 180 = fully inverted)
    exceeds S.capsizeAngle degrees (140 in this build; 120 was
-   exactly the old fixed condition, sx - bx > SHIP_L * 0.5, i.e.
-   cos of the tilt below -0.5). Game over
+   the old fixed condition, sx - bx > SHIP_L * 0.5, i.e. cos of
+   the tilt below -0.5). Game over
    needs this AND contact with the water surface at the same time, so
    an airborne flip that recovers before splashdown is safe.
    Splashdown is judged against the surface itself, not by counting
@@ -488,6 +500,20 @@ function shipTiltDeg() {
 function isInverted() { return shipTiltDeg() > S.capsizeAngle; }
 let hullSurfaceContact = false;
 let hullSurfaceClearance = Infinity; /* underside minus surface height, m */
+/* Stern-only counterpart for the thrust switch: thrustWater
+   applies only while the stern point's underside (ship.sy -
+   HULL_R) is at or below the estimated surface height at the
+   stern's x. Unlike the whole-hull capsize contact above there
+   is no entry margin -- the underside must actually reach the
+   surface line -- but the latch keeps the same 0.18 m hysteresis
+   band width as the hull contact (enter at clearance <= 0, hold
+   until clearance > 0.18) so bobbing at the surface does not
+   chatter the thrust value. Refreshed in
+   updateHullSurfaceContact from the same surface estimate, so
+   the two judgements can never disagree about where the
+   surface is, only about which part of the hull they look at. */
+let sternUnderwater = false;
+let sternSurfaceClearance = Infinity; /* stern underside minus surface height, m */
 let hullSurfaceHeight = DEPTH - 0.18;
 const capSurfBins = new Float32Array(64), capSurfTmp = new Float32Array(64);
 const capSurfValid = new Uint8Array(64);
@@ -567,26 +593,82 @@ function updateHullSurfaceContact() {
     return lerp(leftH, rightH, clamp((x - leftX) / (rightX - leftX), 0, 1));
   };
   let minClearance = Infinity, heightAtMin = DEPTH - 0.18;
+  let sternClearance = Infinity;
   for (let k = 0; k <= 16; k++) {
     const t = k / 16;
     const x = lerp(ship.sx, ship.bx, t), y = lerp(ship.sy, ship.by, t);
     const surf = Math.max(sideSurfaceAt(x), localSurfaceAt(x) - 0.15);
     const clearance = (y - HULL_R) - surf;
+    if (k === 0) sternClearance = clearance; /* t = 0 is the stern point */
     if (clearance < minClearance) { minClearance = clearance; heightAtMin = surf; }
   }
   hullSurfaceClearance = minClearance;
   hullSurfaceHeight = heightAtMin;
   hullSurfaceContact = hullSurfaceContact ? minClearance <= 0.54 : minClearance <= 0.36;
+  sternSurfaceClearance = sternClearance;
+  sternUnderwater = sternUnderwater ? sternClearance <= 0.18 : sternClearance <= 0;
   return hullSurfaceContact;
 }
 function hullInContact() { return hullSurfaceContact; }
+function sternInWater() { return sternUnderwater; }
+/* Effective thrust: thrustWater only while the stern underside
+   is below the estimated surface, thrustAir otherwise -- even
+   if the bow or mid-hull is in the water. Resolved fresh
+   wherever it is needed. */
+function effThrustValue() {
+  return sternUnderwater ? S.thrustWater : S.thrustAir;
+}
 /* Effective forward resistance: dragPressed while the thrust
-   button is held, dragReleased otherwise -- no underwater term. */
+   button is held, dragReleased otherwise -- no underwater term.
+   Resolved fresh wherever it is needed. */
 function effDragValue() {
   return pressing ? S.dragPressed : S.dragReleased;
 }
 let milestoneNext = 100;
 const ship = { sx: 0, sy: 0, bx: 0, by: 0, svx: 0, svy: 0, bvx: 0, bvy: 0, angle: 0, omega: 0, fracS: 0, fracB: 0 };
+/* Velocity overwrite (the replacement for the old gravity
+   transfer, which made the ship unplayable): vertical only.
+   When this step's rigid distance-constraint correction moves
+   one point upward (net correction y > 0 over the constraint
+   iterations) and that point is falling (vy < 0) faster than
+   the other point by more than S.velOverwriteLimit m/s, only
+   the excess is trimmed: its vy -- never its vx -- is set to
+   the other point's vy minus the limit, so the relative fall
+   speed between the two ends is capped at the limit instead
+   of being equalised outright. There is deliberately no
+   submersion-frac gate: an earlier version fired only when
+   one end was well submerged and the other essentially
+   airborne, but that still caught plenty of unintended
+   states; limiting by the falling side's speed instead means
+   ordinary floating and wave-riding, where the differential
+   fall stays under the limit, are never touched, while a
+   genuine slam (one end held up, the other dropping fast)
+   still is. Limit 0 reproduces the old full overwrite
+   (vy exactly equal to the other point's); larger limits let
+   more differential fall through. A rising point (vy >= 0,
+   even if it is rising more slowly than the other point --
+   the cap is on falling, not on lagging upward) and the
+   other point are untouched, so the centre vy shifts by half
+   the trimmed excess -- this is a cap on the differential
+   fall, not a momentum-conserving impulse. If both points
+   were corrected upward, or neither was (correction y = 0,
+   e.g. a level hull or an already-exact 3.2 m separation),
+   nothing is overwritten. In practice the two corrections
+   are equal and opposite, so exactly one point is the upward
+   one whenever the correction has any vertical component;
+   whether the overwrite then fires depends only on the vy
+   comparison against the limit. Gravity itself is plain
+   GRAV on both points.
+   The overwrite is applied AFTER the constraint's velocity
+   projection (see the integration block in stepPhysics), so
+   the projection cannot redistribute the trimmed fall speed
+   back into pitch. Later same-step hull-particle impulses
+   can still change velocity again; that is ordinary
+   collision response.
+   velOverwriteTarget/Age/Count below only record firings
+   (last point overwritten, seconds since, count since
+   initSim); they do not feed back into the physics. */
+let velOverwriteTarget = null, velOverwriteAge = Infinity, velOverwriteCount = 0;
 let impactLevel = 0, impactX = 0, impactY = 0;
 
 function swellAt(x) {
@@ -626,11 +708,13 @@ function initSim() {
   ship.sy = ship.by = DEPTH + 0.12;
   ship.svx = ship.svy = ship.bvx = ship.bvy = 0;
   ship.angle = 0; ship.omega = 0; ship.fracS = ship.fracB = 0.42;
+  velOverwriteTarget = null; velOverwriteAge = Infinity; velOverwriteCount = 0;
   tornadoX = 20 - S.startGap; diffLevel = 0; diffT = 0;
   simTime = 0; elapsed = 0; distance = 0; totalShift = 0;
   capsizeTimer = 0; overTimer = -1; milestoneNext = 100;
   blowActive = false; blowT = 0; blowDone = false;
   hullSurfaceContact = false; hullSurfaceClearance = Infinity;
+  sternUnderwater = false; sternSurfaceClearance = Infinity;
   hullSurfaceHeight = DEPTH - 0.18; recoveryActive = false;
   frontWaves.length = 0; frontWaveTimer = 2.4;
   state = 'ready'; clearPressSources(); clearOverInputLock();
@@ -850,13 +934,15 @@ function stepPhysics(dt) {
      switches only on whether the thrust button is held
      (effDragValue: dragPressed / dragReleased), so releasing
      bleeds speed faster than holding, above and below the
-     surface alike. Thrust switches on whether the hull touches
-     the water surface (hullInContact, the capsize contact
-     judgement refreshed at the end of the previous step; its
-     enter/exit hysteresis -- 0.36 m / 0.54 m clearance -- keeps
-     that switch from chattering at the surface). */
+     surface alike. Thrust switches on whether the stern alone
+     is below the estimated surface (sternInWater, refreshed
+     alongside the capsize contact judgement at the end of the
+     previous step; its enter/exit hysteresis -- clearance
+     0 m / 0.18 m -- keeps that switch from chattering at the
+     surface, so no extra smoothing is needed). The bow being
+     in the water does not raise the thrust. */
   const dragNow = effDragValue();
-  const thrustNow = hullInContact() ? S.thrustWater : S.thrustAir;
+  const thrustNow = effThrustValue();
   /* Recovery latch: once the hull centre sinks well below the reference
      surface, recovery stays on until the ship is back near the surface,
      so it cannot hover sunk in a particle-free void below the seabed.
@@ -911,21 +997,17 @@ function stepPhysics(dt) {
     /* bow lift bias grows past ~12 m/s: planing turns into a launch */
     const bowBias = 1.2 + clamp((vrx - 12) / 9, 0, 0.95);
     const planing = Math.min(4.6, 0.03 * frac * Math.max(0, vrx) * Math.max(0, vrx)) * (isStern ? 0.85 : bowBias) * bf;
-    /* faint air drag so airborne speed stays bounded */
-    const airFx = -0.007 * Math.abs(pvx) * pvx;
+    /* No air drag: the old horizontal-only term
+       (-0.007*|vx|*vx per point) was removed; there never was a
+       vertical air-drag term. */
     /* wave heave coupling: bulk water moving up/down under each point
        throws that end of the hull around (differential = torque) */
     const heaveKick = S.bounce * frac * 0.85 * clamp(Math.abs(pvx) / 7, 0.2, 1) * clamp(sampleOut.fvy, -1.2, 2.0) * bf;
-    /* Free-fall gravity fades linearly with this point's own fall
-       speed, reaching zero at FALL_TERMINAL: g_eff = GRAV *
-       max(0, 1 - fallSpeed / FALL_TERMINAL). Per-point, so the
-       faster-falling end (usually the bow, while the stern is still
-       buoyed up) is pulled down less and the slam-down rotation is
-       softened. Only the gravity term changes -- buoyancy above
-       still uses full GRAV, so in water a fast sink is braked by
-       buoyancy/drag as before, just no longer accelerated as hard. */
-    const gEff = GRAV * Math.max(0, 1 - Math.max(0, -pvy) / FALL_TERMINAL);
-    let fx = dragFx + airFx, fy = -gEff + buoyFy + dragFy + planing + heaveKick;
+    /* Full gravity on both points regardless of fall speed (no
+       terminal-velocity fade, no redistribution between stern
+       and bow). The differential-fall cap lives in the velocity
+       overwrite after the distance constraint, not here. */
+    let fx = dragFx, fy = -GRAV + buoyFy + dragFy + planing + heaveKick;
     /* Depth-based recovery failsafe, independent of particle contact:
        a ship slammed through the particle layer (or below the seabed)
        samples zero density, so ordinary buoyancy vanishes and it would
@@ -973,7 +1055,8 @@ function stepPhysics(dt) {
        prop wash thrown backward off the stern. The divisor is the
        old waterForce baseline (4) kept as a constant: dragFx and
        dragFy already carry bodyForce, and dividing by
-       collisionForce would recouple the two coefficients. */
+       collisionForce would recouple the two coefficients (weakening
+       particle return would strengthen the fluid reaction). */
     if (sampleOut.cnt > 0 && sampleOut.rawWsum > 0) {
       let rFx = -SHIP_M * dragFx / 4;
       let rFy = -SHIP_M * (0.5 * dragFy + 0.06 * buoyFy);
@@ -1027,11 +1110,26 @@ function stepPhysics(dt) {
   ship.bvx += clamp(bFx, -160, 160) * dt; ship.bvy += clamp(bFy, -160, 160) * dt;
   ship.sx += ship.svx * dt; ship.sy += ship.svy * dt;
   ship.bx += ship.bvx * dt; ship.by += ship.bvy * dt;
-  for (let it = 0; it < 3; it++) {
-    const ddx = ship.bx - ship.sx, ddy = ship.by - ship.sy;
-    const d = Math.hypot(ddx, ddy) || 1e-6, diff = (d - SHIP_L) / d;
-    ship.sx += ddx * 0.5 * diff; ship.sy += ddy * 0.5 * diff;
-    ship.bx -= ddx * 0.5 * diff; ship.by -= ddy * 0.5 * diff;
+  /* Which point this step's position correction moves upward,
+     for the velocity overwrite below. */
+  let overwriteStern = false, overwriteBow = false;
+  {
+    const preCorrSy = ship.sy, preCorrBy = ship.by;
+    for (let it = 0; it < 3; it++) {
+      const ddx = ship.bx - ship.sx, ddy = ship.by - ship.sy;
+      const d = Math.hypot(ddx, ddy) || 1e-6, diff = (d - SHIP_L) / d;
+      ship.sx += ddx * 0.5 * diff; ship.sy += ddy * 0.5 * diff;
+      ship.bx -= ddx * 0.5 * diff; ship.by -= ddy * 0.5 * diff;
+    }
+    /* Net correction summed over the iterations above: the point
+       corrected upward (net y > 0, the other not) is the overwrite
+       candidate. Both-up or neither-up means no candidate. The two
+       corrections are equal and opposite, so in practice exactly
+       one point is up whenever the correction has any vertical
+       component at all. */
+    const corrSy = ship.sy - preCorrSy, corrBy = ship.by - preCorrBy;
+    overwriteStern = corrSy > 0 && corrBy <= 0;
+    overwriteBow = corrBy > 0 && corrSy <= 0;
   }
   {
     let ddx = ship.bx - ship.sx, ddy = ship.by - ship.sy;
@@ -1046,7 +1144,41 @@ function stepPhysics(dt) {
     const cvx = (ship.svx + ship.bvx) / 2, cvy = (ship.svy + ship.bvy) / 2;
     ship.svx = cvx - perpx / 2; ship.svy = cvy - perpy / 2;
     ship.bvx = cvx + perpx / 2; ship.bvy = cvy + perpy / 2;
-    ship.omega = (perpx * -ddy + perpy * ddx) / SHIP_L;
+    /* Velocity overwrite, vertical only, deliberately AFTER the
+       velocity projection above: projecting after the overwrite
+       would split the trimmed vy back into a differential (the
+       perpendicular relative velocity it keeps has a vertical
+       component on a tilted hull), partly undoing the cap --
+       more so the steeper the hull, exactly when the slam is
+       worst. Applied here, the upward-corrected point's fall
+       speed relative to the other point ends this block capped
+       at S.velOverwriteLimit: it fires only while that point is
+       falling (vy < 0) and falling faster than the other point
+       by more than the limit, and trims just the excess
+       (vy = other vy - limit; limit 0 equalises vy outright).
+       No submersion-frac gate -- the speed limit alone decides,
+       so small differentials in ordinary floating pass through
+       untouched. The horizontal component is never overwritten:
+       vx keeps the differential the projection left, so the
+       relative velocity is not zeroed outright and omega below
+       is not forced to 0. A rising point (vy >= 0, however
+       slowly it rises compared with the other) is left
+       untouched. Skipped while the blow-away flight is
+       scripting the ship. */
+    velOverwriteAge += dt;
+    if (!blowActive && overwriteStern && ship.svy < 0 &&
+        ship.svy < ship.bvy - S.velOverwriteLimit) {
+      ship.svy = ship.bvy - S.velOverwriteLimit;
+      velOverwriteTarget = 'stern'; velOverwriteAge = 0; velOverwriteCount++;
+    } else if (!blowActive && overwriteBow && ship.bvy < 0 &&
+        ship.bvy < ship.svy - S.velOverwriteLimit) {
+      ship.bvy = ship.svy - S.velOverwriteLimit;
+      velOverwriteTarget = 'bow'; velOverwriteAge = 0; velOverwriteCount++;
+    }
+    /* omega from the actual relative velocity, so an overwrite
+       this step is reflected in it (identical to the perpx/perpy
+       form when no overwrite fired). */
+    ship.omega = ((ship.bvx - ship.svx) * -ddy + (ship.bvy - ship.svy) * ddx) / SHIP_L;
   }
   /* hard floor backstop below the soft floor: shift the whole rigid
      hull up rather than letting either point leave the simulation */
@@ -1210,6 +1342,14 @@ function stepPhysics(dt) {
        as the run branch above) and passes the wreck by */
     const gap = shipCenterX() - tornadoX;
     tornadoX += 3.0 * effTornadoMul() * tornadoGapMul(gap) * dt;
+    /* A capsized wreck is still blown away once the tornado
+       reaches it, at the same capture distance as in play
+       (gap < 1.7). Presentation only: the game over is already
+       decided, so overReason, the score, the result panel timing
+       (overTimer) and the input lock (overLockTimer) are all left
+       exactly as the capsize set them -- the flight simply plays
+       out behind / around the panel if it has already appeared. */
+    if (!blowActive && shipCenterX() - tornadoX < 1.7) startBlowAway();
   }
   if (blowActive) updateBlowAway(dt);
 
@@ -1247,6 +1387,28 @@ function recycleShift(shift) {
     vx[i] = 0; vy[i] = 0;
   }
 }
+/* Begin the scripted blow-away from wherever the ship is now.
+   Called at the capture game over, and again (once) if the tornado
+   reaches an already-capsized wreck. Touches nothing but the blow
+   state and a spray burst; callers own the panel / lock timing. */
+function startBlowAway() {
+  blowActive = true; blowDone = false; blowT = 0;
+  blowDur = reducedMotion ? 1.5 : 2.0;
+  blowX0 = shipCenterX(); blowY0 = shipCenterY();
+  blowPrevX = blowX0; blowPrevY = blowY0;
+  blowAngle0 = ship.angle;
+  const gap0 = Math.max(0.4, blowX0 - tornadoX);
+  blowR0 = clamp(gap0, 0.9, 2.2);
+  blowTheta0 = Math.atan2(clamp(blowY0 - DEPTH, -1, 1), gap0);
+  blowOffX = blowX0 - (tornadoX + blowR0 * Math.cos(blowTheta0));
+  /* exit distances from the current view, so the ship leaves the
+     frame at any aspect ratio (portrait shows far more sky); a
+     wreck that has sunk below the surface before the tornado
+     arrives rises the extra depth as well, so it still exits */
+  blowRise = cssH * surfaceFrac / scale + 6 + Math.max(0, DEPTH - blowY0);
+  blowFlingX = viewW * 0.34 + 3;
+  emitSpray(blowX0, Math.min(blowY0, DEPTH + 0.2), 26, 3.2, 1.6);
+}
 function endRun(reason) {
   if (state !== 'run') return;
   state = 'over'; overReason = reason; overTimer = 0.95; clearPressSources();
@@ -1258,21 +1420,8 @@ function endRun(reason) {
        timing. Either way, input stays locked until the card has
        fully appeared plus a short grace (see overLockTimer), so
        the result cannot be skipped past unseen. */
-    blowActive = true; blowDone = false; blowT = 0;
-    blowDur = reducedMotion ? 1.5 : 2.0;
+    startBlowAway();
     overTimer = blowDur * 0.9;
-    blowX0 = shipCenterX(); blowY0 = shipCenterY();
-    blowPrevX = blowX0; blowPrevY = blowY0;
-    blowAngle0 = ship.angle;
-    const gap0 = Math.max(0.4, blowX0 - tornadoX);
-    blowR0 = clamp(gap0, 0.9, 2.2);
-    blowTheta0 = Math.atan2(clamp(blowY0 - DEPTH, -1, 1), gap0);
-    blowOffX = blowX0 - (tornadoX + blowR0 * Math.cos(blowTheta0));
-    /* exit distances from the current view, so the ship leaves the
-       frame at any aspect ratio (portrait shows far more sky) */
-    blowRise = cssH * surfaceFrac / scale + 6;
-    blowFlingX = viewW * 0.34 + 3;
-    emitSpray(blowX0, Math.min(blowY0, DEPTH + 0.2), 26, 3.2, 1.6);
   }
   /* Lock input until the result panel (shown when overTimer runs
      out) has finished fading in, plus the grace. A Space/Enter
