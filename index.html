@@ -217,21 +217,37 @@ const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matc
    1000 m, 2.5 at 2000 m, 3.5 at 3000 m). It is the multiplier
    on the tornado's particle suction/updraft.
    capsizeAngle is the capsize-posture threshold in degrees of
-   ship tilt from upright (see isInverted); 150 is the value
-   this build ships with.
+   ship tilt from upright (see isInverted); 140 is the value
+   this build ships with. Capsize also needs the posture +
+   surface contact to hold continuously for capsizeTime
+   seconds (0.6 here); breaking either condition resets the
+   timer to zero (no accumulation).
+   The force the water exerts on the ship is split in two:
+   bodyForce (1.1 here, scaling the sampled bulk-water forces --
+   forward resistance, heave damping, planing lift and the wave
+   heave kick) and collisionForce (1.4 here: the
+   per-particle collision return scales by
+   sqrt(collisionForce / 0.35)). Buoyancy is scaled by neither
+   coefficient, or the ship would sink.
+   Forward resistance is split only by whether the thrust
+   button is held (dragReleased 4 / dragPressed 2); there is no
+   underwater term, so the same values apply above and below
+   the surface. Thrust is split in two (thrustWater 10 /
+   thrustAir 5) by the hysteresis contact judgement capsize
+   uses, hullInContact.
    tornadoGapMul is the cap on the distance multiplier below:
    it scales 1 -> 8 with difficulty, so early on distance adds
    nothing and at max level a 20 m gap makes the tornado 8x as
    fast. */
 const S = {
-  thrust: 10, repel: 2, waterForce: 4,
-  drag: 2, bounce: 5, torque: 5,
+  thrustWater: 10, thrustAir: 5, repel: 2, bodyForce: 1.1, collisionForce: 1.4,
+  dragReleased: 4, dragPressed: 2, bounce: 4, torque: 3,
   viscosity: 500, hRatio: 2, stiffness: 1000,
-  buoyancy: 4, capsizeAngle: 150, renderR: 1, maxGap: 20, startGap: 20,
+  buoyancy: 4, capsizeAngle: 140, capsizeTime: 0.6, renderR: 1, maxGap: 20, startGap: 20,
   diffMaxDist: 1000,
   roughness: 0, roughnessMax: 4, roughnessCurve: 'log',
   tornadoMul: 1, tornadoMulMax: 1, tornadoMulCurve: 'linear',
-  tornadoGapMul: 1, tornadoGapMulMax: 8, tornadoGapMulCurve: 'exp',
+  tornadoGapMul: 1, tornadoGapMulMax: 8, tornadoGapMulCurve: 'linear',
   tornadoLift: 0.5, tornadoLiftStep: 0.1,
   frontWave: 0, frontWaveMax: 8, frontWaveCurve: 'linear',
   frontInterval: 6, frontIntervalMax: 4, frontIntervalCurve: 'exp',
@@ -427,7 +443,7 @@ const frontWaves = [];
 let frontWaveTimer = 2.4;
 /* Capsized posture: the ship's tilt from upright (the stern->bow
    axis against horizontal, 0 = upright, 180 = fully inverted)
-   exceeds S.capsizeAngle degrees (150 in this build; 120 was
+   exceeds S.capsizeAngle degrees (140 in this build; 120 was
    exactly the old fixed condition, sx - bx > SHIP_L * 0.5, i.e.
    cos of the tilt below -0.5). Game over
    needs this AND contact with the water surface at the same time, so
@@ -559,6 +575,11 @@ function updateHullSurfaceContact() {
   return hullSurfaceContact;
 }
 function hullInContact() { return hullSurfaceContact; }
+/* Effective forward resistance: dragPressed while the thrust
+   button is held, dragReleased otherwise -- no underwater term. */
+function effDragValue() {
+  return pressing ? S.dragPressed : S.dragReleased;
+}
 let milestoneNext = 100;
 const ship = { sx: 0, sy: 0, bx: 0, by: 0, svx: 0, svy: 0, bvx: 0, bvy: 0, angle: 0, omega: 0, fracS: 0, fracB: 0 };
 let impactLevel = 0, impactX = 0, impactY = 0;
@@ -820,6 +841,17 @@ function stepPhysics(dt) {
   const ang = Math.atan2(ship.by - ship.sy, ship.bx - ship.sx);
   ship.angle = ang;
   const thrusting = pressing && state === 'run';
+  /* Split knobs, resolved once per step: forward resistance
+     switches only on whether the thrust button is held
+     (effDragValue: dragPressed / dragReleased), so releasing
+     bleeds speed faster than holding, above and below the
+     surface alike. Thrust switches on whether the hull touches
+     the water surface (hullInContact, the capsize contact
+     judgement refreshed at the end of the previous step; its
+     enter/exit hysteresis -- 0.36 m / 0.54 m clearance -- keeps
+     that switch from chattering at the surface). */
+  const dragNow = effDragValue();
+  const thrustNow = hullInContact() ? S.thrustWater : S.thrustAir;
   /* Recovery latch: once the hull centre sinks well below the reference
      surface, recovery stays on until the ship is back near the surface,
      so it cannot hover sunk in a particle-free void below the seabed.
@@ -845,20 +877,24 @@ function stepPhysics(dt) {
     /* clamp sampled vertical flow: the hull itself shoves water down,
        and feeding that back into heave damping sucks the ship under */
     const vry = pvy - clamp(sampleOut.fvy, -0.6, 0.6);
-    /* Asymmetric coupling (old-game feel over momentum conservation):
-       the ship shoves water aside hard (see hull repulsion below), but
-       water pushes back only weakly -- S.waterForce scales drag and
-       collision reaction, so spray cannot snag the ship. Buoyancy is
-       NOT scaled, or the ship would sink. */
-    const wf = S.waterForce;
-    /* forward resistance is its own knob (S.drag), kept modest by
-       default so spray/bulk water cannot snag the ship even when the
-       vertical bounce return (S.bounce) is strong */
-    const dragFx = -(0.35 * S.drag) * frac * (0.65 * vrx + 0.15 * Math.abs(vrx) * vrx);
+    /* The water's push on the ship is split in two coefficients:
+       S.bodyForce scales the sampled bulk-water forces in this
+       loop (forward resistance, heave damping, planing lift,
+       wave heave kick), while S.collisionForce scales only the
+       per-particle collision return in the hull-capsule pass
+       below, so particle snagging can be weakened without
+       weakening the bulk sea, and vice versa. Buoyancy is
+       scaled by neither, or the ship would sink. */
+    const bf = S.bodyForce;
+    /* forward resistance is its own knob (dragNow: pressed /
+       released), scaled by bodyForce with the rest of the bulk
+       forces */
+    const dragFx = -(0.35 * dragNow) * frac * (0.65 * vrx + 0.15 * Math.abs(vrx) * vrx) * bf;
     /* Heave damping from the bulk sea (frac is droplet-filtered, so
        spray cannot do this): stronger going down than launching up.
-       Not scaled by waterForce -- without it buoyancy is a pogo stick. */
-    const dragFy = -frac * (vry > 0 ? 3.2 : 4.4) * vry;
+       Scaled by bodyForce like the other bulk forces; at 1.0 it
+       is unchanged (without it buoyancy would be a pogo stick). */
+    const dragFy = -frac * (vry > 0 ? 3.2 : 4.4) * vry * bf;
     /* Saturating buoyancy curve: sampled density swings wildly as
        water sloshes past the points, and a linear curve turns that
        into a pogo stick. This rises fast to ~1g at riding depth and
@@ -869,12 +905,12 @@ function stepPhysics(dt) {
        not a bow-down dive. */
     /* bow lift bias grows past ~12 m/s: planing turns into a launch */
     const bowBias = 1.2 + clamp((vrx - 12) / 9, 0, 0.95);
-    const planing = Math.min(4.6, 0.03 * frac * Math.max(0, vrx) * Math.max(0, vrx)) * (isStern ? 0.85 : bowBias);
+    const planing = Math.min(4.6, 0.03 * frac * Math.max(0, vrx) * Math.max(0, vrx)) * (isStern ? 0.85 : bowBias) * bf;
     /* faint air drag so airborne speed stays bounded */
     const airFx = -0.007 * Math.abs(pvx) * pvx;
     /* wave heave coupling: bulk water moving up/down under each point
        throws that end of the hull around (differential = torque) */
-    const heaveKick = S.bounce * frac * 0.85 * clamp(Math.abs(pvx) / 7, 0.2, 1) * clamp(sampleOut.fvy, -1.2, 2.0);
+    const heaveKick = S.bounce * frac * 0.85 * clamp(Math.abs(pvx) / 7, 0.2, 1) * clamp(sampleOut.fvy, -1.2, 2.0) * bf;
     /* Free-fall gravity fades linearly with this point's own fall
        speed, reaching zero at FALL_TERMINAL: g_eff = GRAV *
        max(0, 1 - fallSpeed / FALL_TERMINAL). Per-point, so the
@@ -925,15 +961,18 @@ function stepPhysics(dt) {
          stern point only -- no bow-down component, no hull-direction
          component. It works even airborne, so a launched ship keeps
          accelerating and its pitch keeps winding up. */
-      fx += S.thrust;
+      fx += thrustNow;
     }
     /* Reaction on the fluid stays strong even though the return force
        is weak: drag/buoyancy reaction plus, while thrusting, a hard
-       prop wash thrown backward off the stern. */
+       prop wash thrown backward off the stern. The divisor is the
+       old waterForce baseline (4) kept as a constant: dragFx and
+       dragFy already carry bodyForce, and dividing by
+       collisionForce would recouple the two coefficients. */
     if (sampleOut.cnt > 0 && sampleOut.rawWsum > 0) {
-      let rFx = -SHIP_M * dragFx / Math.max(wf, 0.12);
+      let rFx = -SHIP_M * dragFx / 4;
       let rFy = -SHIP_M * (0.5 * dragFy + 0.06 * buoyFy);
-      if (isStern && thrusting) rFx -= SHIP_M * S.thrust * 0.55;
+      if (isStern && thrusting) rFx -= SHIP_M * thrustNow * 0.55;
       const inv = 1 / (sampleOut.rawWsum * pmass);
       const cap = 10 + 9 * S.repel;
       for (let k = 0; k < sampleOut.cnt; k++) {
@@ -1019,7 +1058,9 @@ function stepPhysics(dt) {
   /* ---- hull capsule vs particles: strong repulsion, weak return ----
      The two point masses are a hard boundary that flings water aside
      (S.repel), but the impulse handed back to the ship is scaled by
-     S.waterForce and capped per particle and per step, so one droplet
+     S.collisionForce (the per-particle coefficient; the bulk-water
+     forces above answer to S.bodyForce instead) and capped per
+     particle and per step, so one droplet
      (whose SPH mass rivals the ship's) can never snag it. Particles on
      the deck side get no friction at all: they are shed backward off
      the deck instead of riding it and pinning the ship down. */
@@ -1029,7 +1070,7 @@ function stepPhysics(dt) {
     const midx = (sx + ship.bx) / 2, midy = (sy + ship.by) / 2;
     const dirx = ex / SHIP_L, diry = ey / SHIP_L;   /* stern -> bow */
     const upx = -diry, upy = dirx;                  /* deck side */
-    const repel = S.repel, wf = S.waterForce;
+    const repel = S.repel, wf = S.collisionForce;
     const shedR = HULL_R + 0.24 * repel;            /* deck-clearing zone */
     const spd = Math.max(0, shipSpeed());
     let dSvx = 0, dSvy = 0, dBvx = 0, dBvy = 0;     /* capped return impulse */
@@ -1082,11 +1123,12 @@ function stepPhysics(dt) {
            (a linear term saturates the cap every step and pumps the
            hull), while a real wave slam still registers. */
         /* Anisotropic return: horizontal (snagging) impulse stays a
-           whisper scaled by S.drag, vertical impulse is amplified by
+           whisper scaled by dragNow (the effective forward
+           resistance), vertical impulse is amplified by
            S.bounce so wave slams hop the hull and upset its balance. */
         const wfScale = Math.sqrt(Math.max(wf, 0) / 0.35);
         const J = 0.0016 * vn * Math.abs(vn);
-        const Jx = clamp(J * nx * wfScale * 0.18 * S.drag, -0.006 * S.drag * wfScale, 0.006 * S.drag * wfScale);
+        const Jx = clamp(J * nx * wfScale * 0.18 * dragNow, -0.006 * dragNow * wfScale, 0.006 * dragNow * wfScale);
         const Jy = clamp(J * ny * wfScale * 1.8 * S.bounce, -0.02 * S.bounce * wfScale, 0.02 * S.bounce * wfScale);
         dSvx += Jx * (1 - u); dSvy += Jy * (1 - u);
         dBvx += Jx * u; dBvy += Jy * u;
@@ -1106,7 +1148,7 @@ function stepPhysics(dt) {
       dSvx = mx - tx2; dBvx = mx + tx2; dSvy = my - ty2; dBvy = my + ty2;
     }
     const wfScale2 = Math.sqrt(Math.max(wf, 0) / 0.35);
-    const capX = 0.006 * S.drag * wfScale2, capY = 0.009 * S.bounce * wfScale2;
+    const capX = 0.006 * dragNow * wfScale2, capY = 0.009 * S.bounce * wfScale2;
     dSvx = clamp(dSvx, -capX, capX); dBvx = clamp(dBvx, -capX, capX);
     dSvy = clamp(dSvy, -capY, capY); dBvy = clamp(dBvy, -capY, capY);
     ship.svx += dSvx; ship.svy += dSvy;
@@ -1146,14 +1188,17 @@ function stepPhysics(dt) {
       } else frontWaveTimer = 0.5;
     }
     /* Capsize = inverted posture AND hull contact with the water
-       surface (updateHullSurfaceContact), sustained briefly.
-       Airborne flips are safe until splashdown; spray alone,
-       however much of it touches the hull, never capsizes. */
+       surface (updateHullSurfaceContact) held continuously for
+       S.capsizeTime seconds. Airborne flips are safe until
+       splashdown; spray alone, however much of it touches the
+       hull, never capsizes. Recovering the posture or leaving
+       the surface resets the timer outright -- brief dips do not
+       accumulate toward game over. */
     ship.angle = Math.atan2(ship.by - ship.sy, ship.bx - ship.sx);
     if (isInverted() && hullInContact()) {
       capsizeTimer += dt;
-      if (capsizeTimer > 0.08) endRun('転覆した');
-    } else capsizeTimer = Math.max(0, capsizeTimer - dt * 3);
+      if (capsizeTimer >= S.capsizeTime) endRun('転覆した');
+    } else capsizeTimer = 0;
   } else if (state === 'over') {
     /* game over does not change the storm's speed: the tornado
        keeps travelling at exactly its in-play speed (same formula
