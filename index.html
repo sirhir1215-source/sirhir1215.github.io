@@ -64,6 +64,10 @@
   }
   .icon-btn:hover { background: rgba(14,44,66,.78); }
   .icon-btn:active { transform: translateY(1px); }
+  @media (max-width: 720px) {
+    .hud-tr { gap: 6px; right: 10px; top: 10px; }
+    .hud-tr .icon-btn { padding: 0 9px; font-size: 13px; min-width: 40px; }
+  }
 
   .milestone {
     position: absolute; top: 18%; left: 50%; transform: translate(-50%, 0);
@@ -173,8 +177,9 @@
       </div>
 
       <div class="hud hud-tr">
-        <button class="icon-btn" id="btnMute" aria-label="音のオン・オフ">音 ON</button>
-        <button class="icon-btn" id="btnPause" aria-label="一時停止">一時停止</button>
+        <button class="icon-btn" id="btnRetry" aria-label="リトライ(R)">リトライ(R)</button>
+        <button class="icon-btn" id="btnMute" aria-label="音のオン・オフ">音 ON(M)</button>
+        <button class="icon-btn" id="btnPause" aria-label="一時停止(P)">一時停止(P)</button>
       </div>
 
       <div class="milestone" id="milestone">100 m</div>
@@ -2482,15 +2487,7 @@ window.addEventListener('keydown', e => {
   }
   if (e.code === 'KeyM') { toggleMute(); return; }
   if (e.code === 'KeyP') { togglePause(); return; }
-  if (e.code === 'KeyR') {
-    /* explicit restart: rebuild now and thrust while R stays held;
-       inert while the game-over result is still being shown */
-    if (overInputLocked()) return;
-    if (paused) togglePause();
-    initSim();
-    pressStart('key:KeyR');
-    return;
-  }
+  if (e.code === 'KeyR') { explicitRetry('key:KeyR'); return; }
   if (!isThrustKey(e.code)) return;
   if (buttonKey) {
     /* Space/Enter on a focused UI button operates that button.
@@ -2532,6 +2529,19 @@ window.addEventListener('blur', () => {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && state === 'run' && !paused) togglePause(true);
 });
+/* Explicit retry, shared by the R key and the リトライ(R) button:
+   rebuild now and start thrusting for as long as the input that
+   triggered it stays held (the caller passes its press source, so
+   releasing R / the button ends the thrust). Inert while the
+   game-over result is still being shown. Returns whether the
+   retry happened. */
+function explicitRetry(source) {
+  if (overInputLocked()) return false;
+  if (paused) togglePause();
+  initSim();
+  pressStart(source);
+  return true;
+}
 function restart() {
   /* backstop for every restart path (もう一度, pressStart): while
      the game-over result is still being shown, nothing returns to
@@ -2543,13 +2553,13 @@ function restart() {
 }
 function toggleMute() {
   muted = !muted;
-  $('btnMute').textContent = muted ? '音 OFF' : '音 ON';
+  $('btnMute').textContent = muted ? '音 OFF(M)' : '音 ON(M)';
   if (masterGain) masterGain.gain.setTargetAtTime(muted ? 0 : 0.9, AC.currentTime, 0.05);
 }
 function togglePause(force) {
   paused = force === true ? true : !paused;
-  $('btnPause').textContent = paused ? '再開' : '一時停止';
-  $('btnPause').setAttribute('aria-label', paused ? '再開' : '一時停止');
+  $('btnPause').textContent = paused ? '再開(P)' : '一時停止(P)';
+  $('btnPause').setAttribute('aria-label', paused ? '再開(P)' : '一時停止(P)');
   clearPressSources();
   /* pausing silences everything (wind, thrust and any one-shot still
      ringing): suspend the whole context and drop the loop gains, so
@@ -2572,6 +2582,27 @@ function togglePause(force) {
    starts instead of re-triggering the focused button. */
 $('btnMute').addEventListener('click', e => { initAudio(); toggleMute(); e.currentTarget.blur(); });
 $('btnPause').addEventListener('click', e => { togglePause(); e.currentTarget.blur(); });
+/* リトライ(R) acts on the way down, exactly like pressing R: the sea
+   is rebuilt at once and the ship thrusts while the button stays
+   held (the window pointerup releases that press source). A press
+   that began during the game-over lock stays inert even if the
+   lock expires while it is held. */
+let retryPointerState = null;
+$('btnRetry').addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  retryPointerState = explicitRetry('pointer:' + e.pointerId + ':' + e.button)
+    ? 'handled' : 'blocked';
+});
+$('btnRetry').addEventListener('pointercancel', () => { retryPointerState = null; });
+$('btnRetry').addEventListener('click', e => {
+  retryPointerState = null;
+  if (e.detail === 0 && explicitRetry('button:btnRetry')) {
+    /* Space/Enter/assistive activation: a tap of R */
+    pressEnd('button:btnRetry');
+  }
+  e.currentTarget.blur();
+});
 /* Record whether a pointer press on もう一度 began during the
    input lock: the click it produces on release is then ignored
    even if the lock expired while it was held. A fresh press after
