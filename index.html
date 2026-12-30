@@ -70,6 +70,7 @@
     .hud-tr .icon-btn { padding: 0 9px; font-size: 13px; min-width: 40px; }
   }
 
+
   @media (max-width: 720px) {
     .hud-sub { font-size: 12px; }
   }
@@ -127,6 +128,7 @@
   }
   .ready-title.hidden { opacity: 0; }
 
+
   /* ---------- game over ---------- */
   .gameover {
     position: absolute; inset: 0; z-index: 8;
@@ -161,6 +163,7 @@
   .btn-primary.locked { opacity: .55; filter: saturate(.55); box-shadow: none; cursor: default; }
   .btn-primary.locked:hover { filter: saturate(.55); }
   .btn-primary.locked:active { transform: none; }
+
 
 </style>
 </head>
@@ -214,16 +217,17 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* Fixed tuning parameters for this standalone build: the current
-   baseline, baked in. Difficulty is distance-based: the level
-   rises every 100 m (0-99 m = Lv0, 100 m = Lv1, ...) and caps at
-   diffMaxDist. Five of the difficulty parameters have an initial
-   value, a max-level value (*Max keys), and their own rise curve
-   (*Curve keys; roughness, tornado speed and front-wave chaos are
-   'log', the front-wave interval is 'exp', the rest 'linear').
-   The live value interpolates between initial and max along that
-   element's own curve. Tornado speed therefore starts at 0.5,
-   rises logarithmically toward its max-level value of 1, and
-   reaches 1 at diffMaxDist.
+   baseline, baked in (no settings UI). Difficulty is
+   distance-based: the level rises every 100 m (0-99 m = Lv0,
+   100 m = Lv1, ...) and caps at diffMaxDist. Five of the
+   difficulty parameters have an initial value, a max-level value
+   (*Max keys), and their own rise curve (*Curve keys; roughness,
+   tornado speed and front-wave chaos are 'log', the front-wave
+   interval is 'exp', the rest 'linear'). The live value
+   interpolates between initial and max along that element's own
+   curve. Tornado speed therefore starts at 0.5, rises
+   logarithmically toward its max-level value of 1, and reaches 1
+   at diffMaxDist.
    tornadoLift and tornadoGapMul are the exceptions: neither has
    a max-level value or a rise curve. Each live value is its
    initial value plus its per-100 m step (*Step keys) for every
@@ -259,27 +263,33 @@ const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matc
    full thrust) is the frac at which thrust is fully open. The
    bow's frac does not count. Capsize still uses whole-hull
    surface contact, unchanged.
-   velOverwriteLimit (4.0 here) caps how much faster one hull
-   point may fall than the other before the velocity overwrite
-   trims the excess (see velOverwriteTarget below): 0 would
-   equalise vy outright, larger values let more differential
-   fall through.
+   The relative-velocity overwrite is OFF in this build
+   (velOverwriteEnabled false), so it neither fires nor counts;
+   velOverwriteLimit (4.0) is the cap it would apply if enabled.
+   fallTerminal (12 m/s here) is the terminal fall speed for the
+   ship's gravity attenuation (see effShipGravity below): each
+   point mass feels g_eff = GRAV * max(0, 1 - fallSpeed /
+   fallTerminal) while falling, and the full GRAV while rising.
+   It applies to the ship's two point masses only, not to the
+   fluid particles.
    tornadoGapMul is the cap on the distance multiplier below:
    1 + 1.0 per 100 m with no upper limit, so early on distance
    adds nothing, at 1000 m a 20 m gap makes the tornado 11x as
    fast, and it keeps growing beyond that.
-   metaRadius / metaThreshold tune only the WebGL metaball water
-   rendering (splat radius multiplier and field threshold); they
-   have no effect on the physics. Particle spacing dx is fixed
-   at 0.45 m. */
+   metaRadius (1.2) / metaThreshold (0.4) tune only the WebGL
+   metaball water rendering (splat radius multiplier and field
+   threshold); they have no effect on the physics. Particle
+   spacing dx is fixed at 0.45 m and MLS correction is off. */
 const CURVE_KEYS = ['roughnessCurve', 'tornadoMulCurve',
   'frontWaveCurve', 'frontIntervalCurve', 'frontChaosCurve'];
 const S = {
+  mls: false,
   thrustWater: 12, thrustAir: 2, thrustFracRef: 0.4, repel: 2, bodyForce: 1.1, collisionForce: 1.4,
   dragReleased: 4, dragPressed: 2, bounce: 4, torque: 3,
   viscosity: 500, hRatio: 2, stiffness: 1000,
-  buoyancy: 4, capsizeAngle: 140, capsizeTime: 0.5, velOverwriteLimit: 4.0,
-  renderR: 1, metaRadius: 1, metaThreshold: 0.55, maxGap: 20, startGap: 20,
+  buoyancy: 4, capsizeAngle: 140, capsizeTime: 0.5,
+  velOverwriteEnabled: false, velOverwriteLimit: 4.0, fallTerminal: 12,
+  renderR: 1, metaRadius: 1.2, metaThreshold: 0.4, maxGap: 20, startGap: 20,
   diffMaxDist: 1000,
   roughness: 0, roughnessMax: 4, roughnessCurve: 'log',
   tornadoMul: 0.5, tornadoMulMax: 1, tornadoMulCurve: 'log',
@@ -362,11 +372,13 @@ function effFrontStrength() { return effParam(S.frontWave, S.frontWaveMax, 'fron
 function effFrontInterval() { return effParam(S.frontInterval, S.frontIntervalMax, 'frontIntervalCurve'); }
 function effFrontChaos() { return effParam(S.frontChaos, S.frontChaosMax, 'frontChaosCurve'); }
 const DOMAIN_W = 52, DEPTH = 4.9, RHO0 = 1000, GRAV = 9.81;
-/* Ship gravity has no fall-speed attenuation and is never
-   redistributed between the points: each point mass always
-   feels the full GRAV however fast it is falling. The bow-slam
-   mitigation is instead the velocity overwrite tied to the
-   rigid distance constraint (see velOverwriteTarget below). */
+/* Ship gravity is attenuated by fall speed toward the terminal
+   speed S.fallTerminal (see effShipGravity below; baseline
+   12 m/s, 0 disables the attenuation) and is never redistributed
+   between the points: each point mass's gravity depends only on
+   its own vy. The velocity overwrite tied to the rigid distance
+   constraint (see velOverwriteTarget below) is a separate,
+   switchable mechanism and is OFF in the baseline. */
 const DT = 1 / 180;
 const SHIP_L = 3.2, SHIP_M = 90, HULL_R = 0.34;
 
@@ -378,6 +390,11 @@ const ax = new Float32Array(CAP), ay = new Float32Array(CAP);
 const rho = new Float32Array(CAP), prs = new Float32Array(CAP);
 const nCount = new Int16Array(CAP);
 const isStatic = new Uint8Array(CAP);
+const Lxx = new Float32Array(CAP), Lxy = new Float32Array(CAP);
+const Lyx = new Float32Array(CAP), Lyy = new Float32Array(CAP);
+const M00 = new Float32Array(CAP), M01 = new Float32Array(CAP);
+const rhoPrev = new Float32Array(CAP);
+const M10 = new Float32Array(CAP), M11 = new Float32Array(CAP);
 
 /* spatial hash grid (neighbor index only) */
 const GX0 = -5, GY0 = -3;
@@ -491,7 +508,7 @@ let frontWaveTimer = 2.4;
    Splashdown is judged against the surface itself, not by counting
    particles touching the hull: the surface height around the ship is
    estimated from the particles with the same bulk-water criteria the
-   drawn surface profile used (rho >= 420, so an
+   bulk-water profile uses (rho >= 420, so an
    isolated spray droplet, which carries only its self-density, never
    raises the surface), plus a small neighbour count so a tiny spray
    clump cannot either. Heights are binned across a span extending
@@ -562,7 +579,7 @@ function updateHullSurfaceContact() {
       b = e;
     }
   }
-  /* median filter + smoothing, as for a drawn surface profile */
+  /* median filter + smoothing */
   capSurfTmp.set(capSurfBins.subarray(0, nb));
   for (let b = 1; b < nb - 1; b++) {
     const a = capSurfTmp[b - 1], c = capSurfTmp[b], d = capSurfTmp[b + 1];
@@ -625,8 +642,7 @@ function hullInContact() { return hullSurfaceContact; }
    and no chatter. The bow's frac does not count. Resolved
    fresh wherever it is needed so the physics step (which reads
    the previous step's frac, one 1/180 s step behind the
-   sampling) always
-   agree. */
+   sampling), every caller always agrees. */
 function thrustFracRatio() {
   return clamp(ship.fracS / S.thrustFracRef, 0, 1);
 }
@@ -636,14 +652,32 @@ function effThrustValue() {
 /* Effective forward resistance: dragPressed while the thrust
    button is held, dragReleased otherwise -- no underwater term.
    Resolved fresh wherever it is needed so the physics step, the
-   agree. */
+   every caller always agrees. */
 function effDragValue() {
   return pressing ? S.dragPressed : S.dragReleased;
+}
+/* Effective downward gravity on one ship point mass, attenuated
+   by that point's own fall speed: g_eff = GRAV * max(0,
+   1 - fallSpeed / S.fallTerminal), so gravity fades linearly to
+   zero as the fall speed reaches the terminal speed and stays
+   zero beyond it (other forces can still push the point down
+   faster; this caps only gravity's contribution, it is not a
+   hard speed clamp). Rising (vy >= 0) always feels the full
+   GRAV. S.fallTerminal <= 0 (or NaN) disables the attenuation:
+   plain GRAV at any fall speed. Ship points only -- the fluid
+   particles always feel plain GRAV. */
+function effShipGravity(vy) {
+  if (!(S.fallTerminal > 0) || vy >= 0) return GRAV;
+  return GRAV * Math.max(0, 1 - (-vy) / S.fallTerminal);
 }
 let milestoneNext = 100;
 const ship = { sx: 0, sy: 0, bx: 0, by: 0, svx: 0, svy: 0, bvx: 0, bvy: 0, angle: 0, omega: 0, fracS: 0, fracB: 0 };
 /* Velocity overwrite (the replacement for the old gravity
-   transfer, which made the ship unplayable): vertical only.
+   transfer, which made the ship unplayable): vertical only,
+   and switchable via S.velOverwriteEnabled -- OFF in the
+   baseline, in which case it never fires and never counts
+   (the readout below simply stays at its last / initial
+   state). The description that follows is for when it is ON.
    When this step's rigid distance-constraint correction moves
    one point upward (net correction y > 0 over the constraint
    iterations) and that point is falling (vy < 0) faster than
@@ -673,23 +707,21 @@ const ship = { sx: 0, sy: 0, bx: 0, by: 0, svx: 0, svy: 0, bvx: 0, bvy: 0, angle
    are equal and opposite, so exactly one point is the upward
    one whenever the correction has any vertical component;
    whether the overwrite then fires depends only on the vy
-   comparison against the limit. Gravity itself is plain
-   GRAV on both points.
+   comparison against the limit. Gravity itself is the
+   fall-speed-attenuated effShipGravity on each point,
+   independent of this switch.
    The overwrite is applied AFTER the constraint's velocity
    projection (see the integration block in stepPhysics), so
    the projection cannot redistribute the trimmed fall speed
    back into pitch. Later same-step hull-particle impulses
    can still change velocity again; that is ordinary
    collision response.
-   These three values are kept for inspection: the last point
-   overwritten ('stern' / 'bow' / null), how many seconds ago it
-   fired, and the count since initSim. */
+   These three values record the last velocity-overwrite firing
+   -- the last point overwritten ('stern' / 'bow' / null), how
+   many seconds ago it fired, and the count since initSim --
+   latched so a single-step firing is not missed. (Kept for
+   parity with the prototype; nothing displays them here.) */
 let velOverwriteTarget = null, velOverwriteAge = Infinity, velOverwriteCount = 0;
-function velOverwriteLabel() {
-  if (!velOverwriteTarget) return 'なし';
-  const who = velOverwriteTarget === 'stern' ? '船尾' : '船首';
-  return who + '（' + velOverwriteAge.toFixed(1) + '秒前）';
-}
 let impactLevel = 0, impactX = 0, impactY = 0;
 
 function swellAt(x) {
@@ -834,7 +866,13 @@ function spawnFrontWave() {
 function stepPhysics(dt) {
   physStep++;
   buildGrid();
-  /* ---- density (pairwise) ---- */
+  /* ---- density (pairwise); MLS moment matrices ride the same neighbour
+     loop, using last step's density for particle volumes ---- */
+  const mlsOn = S.mls;
+  if (mlsOn) {
+    rhoPrev.set(rho.subarray(0, N));
+    M00.fill(0, 0, N); M01.fill(0, 0, N); M10.fill(0, 0, N); M11.fill(0, 0, N);
+  }
   for (let i = 0; i < N; i++) { rho[i] = selfW; nCount[i] = 0; }
   for (let i = 0; i < N; i++) {
     const xi = px[i], yi = py[i];
@@ -849,12 +887,34 @@ function stepPhysics(dt) {
           if (r2 < h2) {
             const t = h2 - r2, w = pmass * poly6 * t * t * t;
             ri += w; rho[j] += w; ci++; nCount[j]++;
+            if (mlsOn && r2 > 1e-9) {
+              const r = Math.sqrt(r2), dWdr = spiky * (h - r) * (h - r);
+              const gx2 = dWdr * (ddx / r), gy2 = dWdr * (ddy / r);
+              const Vi = pmass / Math.max(rhoPrev[j], 1), Vj = pmass / Math.max(rhoPrev[i], 1);
+              M00[i] += Vi * -ddx * gx2; M01[i] += Vi * -ddx * gy2;
+              M10[i] += Vi * -ddy * gx2; M11[i] += Vi * -ddy * gy2;
+              M00[j] += Vj * -ddx * gx2; M01[j] += Vj * -ddx * gy2;
+              M10[j] += Vj * -ddy * gx2; M11[j] += Vj * -ddy * gy2;
+            }
           }
         }
       }
     rho[i] = ri; nCount[i] += ci;
   }
   for (let i = 0; i < N; i++) prs[i] = Math.max(0, S.stiffness * (rho[i] - RHO0));
+
+  /* ---- MLS correction matrices L_i = M_i^-1 (identity fallback) ---- */
+  if (mlsOn) {
+    for (let i = 0; i < N; i++) {
+      const det = M00[i] * M11[i] - M01[i] * M10[i];
+      if (Math.abs(det) < 0.05 || nCount[i] < 4) { Lxx[i] = 1; Lxy[i] = 0; Lyx[i] = 0; Lyy[i] = 1; continue; }
+      const b = 0.85;
+      Lxx[i] = 1 + b * (clamp(M11[i] / det, -2.5, 2.5) - 1);
+      Lxy[i] = b * clamp(-M01[i] / det, -2.5, 2.5);
+      Lyx[i] = b * clamp(-M10[i] / det, -2.5, 2.5);
+      Lyy[i] = 1 + b * (clamp(M00[i] / det, -2.5, 2.5) - 1);
+    }
+  }
 
   /* ---- pressure + viscosity forces (pairwise, antisymmetric) ---- */
   for (let i = 0; i < N; i++) { ax[i] = 0; ay[i] = -GRAV; }
@@ -871,7 +931,13 @@ function stepPhysics(dt) {
           const ddx = xi - px[j], ddy = yi - py[j], r2 = ddx * ddx + ddy * ddy;
           if (r2 >= h2 || r2 < 1e-9) continue;
           const r = Math.sqrt(r2), dWdr = spiky * (h - r) * (h - r);
-          const gx2 = dWdr * ddx / r, gy2 = dWdr * ddy / r;
+          let gx2 = dWdr * ddx / r, gy2 = dWdr * ddy / r;
+          if (mlsOn) {
+            const a = 0.5 * (Lxx[i] + Lxx[j]), b = 0.5 * (Lxy[i] + Lxy[j]);
+            const cc = 0.5 * (Lyx[i] + Lyx[j]), d = 0.5 * (Lyy[i] + Lyy[j]);
+            const ngx = a * gx2 + b * gy2, ngy = cc * gx2 + d * gy2;
+            gx2 = ngx; gy2 = ngy;
+          }
           const pterm = pmass * (pi / (ri * ri) + prs[j] / (rho[j] * rho[j]));
           let fx = -pterm * gx2, fy = -pterm * gy2;
           const muTerm = pmass * mu2 / (ri * rho[j]) * (ddx * gx2 + ddy * gy2) / (r2 + 0.01 * h2);
@@ -1022,11 +1088,13 @@ function stepPhysics(dt) {
     /* wave heave coupling: bulk water moving up/down under each point
        throws that end of the hull around (differential = torque) */
     const heaveKick = S.bounce * frac * 0.85 * clamp(Math.abs(pvx) / 7, 0.2, 1) * clamp(sampleOut.fvy, -1.2, 2.0) * bf;
-    /* Full gravity on both points regardless of fall speed (no
-       terminal-velocity fade, no redistribution between stern
-       and bow). The differential-fall cap lives in the velocity
+    /* Gravity attenuated by this point's own fall speed toward
+       the terminal speed S.fallTerminal (effShipGravity; full
+       GRAV while rising, and at any speed when fallTerminal is
+       0). No redistribution between stern and bow. The
+       differential-fall cap, when enabled, lives in the velocity
        overwrite after the distance constraint, not here. */
-    let fx = dragFx, fy = -GRAV + buoyFy + dragFy + planing + heaveKick;
+    let fx = dragFx, fy = -effShipGravity(pvy) + buoyFy + dragFy + planing + heaveKick;
     /* Depth-based recovery failsafe, independent of particle contact:
        a ship slammed through the particle layer (or below the seabed)
        samples zero density, so ordinary buoyancy vanishes and it would
@@ -1183,14 +1251,18 @@ function stepPhysics(dt) {
        is not forced to 0. A rising point (vy >= 0, however
        slowly it rises compared with the other) is left
        untouched. Skipped while the blow-away flight is
-       scripting the ship, so the count stays about ordinary
-       sailing. */
+       scripting the ship, so the panel count stays about
+       ordinary sailing, and skipped entirely -- no firing, no
+       counting -- while S.velOverwriteEnabled is off (the
+       baseline). velOverwriteAge still advances while off, so
+       the readout's "seconds ago" stays truthful after a
+       mid-session switch-off. */
     velOverwriteAge += dt;
-    if (!blowActive && overwriteStern && ship.svy < 0 &&
+    if (S.velOverwriteEnabled && !blowActive && overwriteStern && ship.svy < 0 &&
         ship.svy < ship.bvy - S.velOverwriteLimit) {
       ship.svy = ship.bvy - S.velOverwriteLimit;
       velOverwriteTarget = 'stern'; velOverwriteAge = 0; velOverwriteCount++;
-    } else if (!blowActive && overwriteBow && ship.bvy < 0 &&
+    } else if (S.velOverwriteEnabled && !blowActive && overwriteBow && ship.bvy < 0 &&
         ship.bvy < ship.svy - S.velOverwriteLimit) {
       ship.bvy = ship.svy - S.velOverwriteLimit;
       velOverwriteTarget = 'bow'; velOverwriteAge = 0; velOverwriteCount++;
@@ -1525,6 +1597,7 @@ function X(x) { return (x - camX) * scale + cssW / 2; }
 function Y(y) { return cssH * surfaceFrac - (y - DEPTH) * scale; }
 function hash1(n) { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); }
 
+
 function drawSky(dt) {
   const g = ctx.createLinearGradient(0, 0, 0, cssH * 0.72);
   g.addColorStop(0, '#040d1a'); g.addColorStop(0.55, '#0a2438'); g.addColorStop(1, '#17455f');
@@ -1698,8 +1771,8 @@ function drawTornado(dt) {
 /* Underwater continuation of the funnel: a murky vortex column from
    the funnel's base down past the seabed to the bottom edge of the
    screen, so the tornado does not stop at the initial water surface.
-   Drawn before the water (see render) so the water and the
-   seabed strip do not cover it; the ship is still drawn in front.
+   Drawn before the water pass (see render) so the seabed strip
+   does not cover it; the ship is still drawn in front of it.
    Purely graphical: centre, width at the surface and the swirl-band
    phase continue the above-water funnel, darkening/bluing with depth. */
 function drawTornadoUnderwater() {
@@ -1818,17 +1891,6 @@ function drawSeabed() {
   }
 }
 
-function drawMoonGlitter() {
-  /* moon glitter */
-  ctx.fillStyle = 'rgba(220,240,250,0.20)';
-  const gxBase = camX + viewW * 0.3;
-  for (let k = 0; k < 26; k++) {
-    const wx = gxBase + (hash1(k * 13 + Math.floor(simTime * 2)) - 0.5) * 5;
-    const wy = DEPTH - 0.25 - hash1(k * 7 + Math.floor(simTime * 2)) * 0.8;
-    ctx.fillRect(X(wx), Y(wy), scale * (0.25 + hash1(k) * 0.5), 1.6);
-  }
-}
-
 /* Water rendering: WebGL metaball water, no surface polygon.
    Physics is untouched -- this only replaces how the particles
    are drawn.
@@ -1862,16 +1924,17 @@ function drawMoonGlitter() {
    and overlapping foam particles do not make it any more opaque.
    There is no pale centre or outline rim beyond that foam tint.
    Splat radius is 1.6 particle spacings times S.renderR times
-   S.metaRadius; at the defaults the bulk field is ~2.7 and the
-   0.55 threshold puts the surface close to where the old discs'
-   edge was, with the scalloped per-particle outline merged away.
+   S.metaRadius; at metaRadius 1.2 the bulk field
+   is ~3.9 and the 0.4 threshold puts the surface a little beyond
+   where the old discs' edge was, with the scalloped per-particle
+   outline merged away.
    The field texture is rendered at a reduced resolution (a
    fraction of the CSS size, pixel-count capped) and composited
    onto the main 2D canvas with drawImage, which keeps the pass
    cheap on phones; there is no pixel readback anywhere.
    If WebGL2 with renderable half-float targets is unavailable
    (or the context is lost), drawing falls back to the previous
-   translucent-disc rendering (drawWaterDiscs below), which
+   translucent-disc rendering (drawPublicWaterDiscs below), which
    keeps the same in-front-of-the-ship ordering but its older disc
    palette and overlap-accumulating alpha. */
 const PUB_TINTS = 18;
@@ -1887,7 +1950,7 @@ for (let i = 0; i < PUB_TINTS; i++) {
 }
 /* Fallback water: hard-edged translucent discs, one fill per
    particle so overlaps accumulate alpha. */
-function drawWaterDiscs() {
+function drawPublicWaterDiscs() {
   const R = Math.max(2.2, dx * scale * 0.95 * S.renderR);
   const viewL = camX - viewW / 2 - 1, viewR = camX + viewW / 2 + 1;
   ctx.save();
@@ -2095,7 +2158,7 @@ function initMetaballGL() {
     return false;
   }
 }
-function drawWaterGL() {
+function drawPublicWaterGL() {
   /* reduced-resolution field: enough for a smooth threshold edge,
      cheap on phone GPUs, and pixel-count capped on big screens */
   let sf = clamp(Math.min(dpr, 1.5) * 0.62, 0.45, 1.0);
@@ -2142,7 +2205,7 @@ function drawWaterGL() {
     glInstData[o + 1] = sy;
     /* depth mapping for the palette above */
     glInstData[o + 2] = clamp(y / DEPTH, 0, 1);
-    /* almost-white foam classification */
+    /* foam classification (see the water-rendering comment) */
     glInstData[o + 3] =
       (y > DEPTH - 1.7 && (rho[i] < 730 || vx[i] * vx[i] + vy[i] * vy[i] > 6.8)) ? 1 : 0;
     n++;
@@ -2184,16 +2247,18 @@ function drawWaterGL() {
   ctx.drawImage(glCanvas, 0, 0, cssW, cssH);
   return true;
 }
-function drawWater() {
-  if (initMetaballGL() && drawWaterGL()) return;
-  drawWaterDiscs();
+function drawPublicWater() {
+  if (initMetaballGL() && drawPublicWaterGL()) return;
+  drawPublicWaterDiscs();
 }
 
-/* The strip below the seabed is filled with quiet deep seawater --
+/* Public mode only: the strip below the seabed (where the FPS chip
+   sits in the other modes) is filled with quiet deep seawater --
    a darkening gradient, light shafts, plankton and a few rising
    bubbles -- drawn in FRONT of the underwater funnel, so the
    tornado's lower column is hidden in this band while it stays
-   visible through the particle water above the seabed.
+   visible through the particle water above the seabed. The other
+   two modes do not draw this band at all.
    Everything in the band scrolls with the ship's progress: positions
    are driven by the camera's absolute travel (totalShift + camX, so
    the offset stays continuous across recycleShift, which drops camX
@@ -2658,7 +2723,7 @@ function render(dt) {
   drawSeabed();
   drawTornadoUnderwater();
   drawShip();
-  drawWater();
+  drawPublicWater();
   /* deep-sea band over the empty strip below the seabed; drawn
      last so it also hides the funnel's lower column there */
   drawDeepSeaBand();
@@ -2827,6 +2892,7 @@ function showMilestone(m) {
   el.classList.add('show');
   audioChime();
 }
+let fpsEma = 60, stepMsEma = 0;
 function updateHud(dt) {
   /* blinking centre prompt while paused mid-run, however the pause
      started (一時停止 button, hidden tab, lost window focus); it is
@@ -2854,10 +2920,11 @@ function updateHud(dt) {
    ended, a fresh press anywhere (any mouse button, touch, or
    thrust key) returns to the ready screen — but that same held
    press does not then start the run; starting takes another fresh
-   press. Callers filter out presses that belong to UI (retry /
-   mute / pause buttons) so those keep their own jobs and never
-   start, resume or leave game over by accident. The もう一度
-   button also returns to the ready screen, as before. */
+   press. Callers filter out
+   presses that belong to UI buttons (retry / mute / pause) so
+   those keep their own jobs and never start, resume or leave
+   game over by accident. The もう一度 button also returns to the
+   ready screen, as before. */
 function pressStart(source) {
   initAudio();
   if (state === 'over') {
@@ -2892,9 +2959,8 @@ function pressEnd(source) {
    returns to the ready screen (without starting the run). Any
    mouse button counts (left, middle and right alike; the context
    menu and middle-click autoscroll are suppressed on the stage),
-   as does touch. Presses that belong to UI controls are left to
-   those controls: the retry / mute / pause buttons. The もう一度
-   button is the one exception after game
+   as does touch. Presses that belong to UI buttons are left to
+   those buttons. The もう一度 button is the one exception after game
    over: its ordinary click returns to the ready screen, and a
    middle/right press on it — which produces no click — returns
    too, like a press anywhere else. Each mouse button is its own
@@ -2903,7 +2969,6 @@ function pressEnd(source) {
 $('stage').addEventListener('pointerdown', e => {
   if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
   const t = e.target;
-  if (t.closest && t.closest('input, textarea, select, a, label')) return;
   if (t.closest && t.closest('button')) {
     if (state === 'over' && e.button !== 0 && t.closest('#btnRestart')) {
       e.preventDefault();
@@ -2921,7 +2986,6 @@ $('stage').addEventListener('pointerdown', e => {
 $('stage').addEventListener('mousedown', e => {
   if (e.button !== 1 && e.button !== 2) return;
   const t = e.target;
-  if (t.closest && t.closest('input, textarea, select')) return;
   e.preventDefault();
 });
 window.addEventListener('pointerup', e => pressEnd('pointer:' + e.pointerId + ':' + e.button));
@@ -2933,17 +2997,12 @@ window.addEventListener('pointercancel', e => {
   syncPressing();
 });
 $('stage').addEventListener('contextmenu', e => e.preventDefault());
-function isTypingTarget(t) {
-  return !!(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' ||
-    t.tagName === 'SELECT' || t.isContentEditable));
-}
 /* Ordinary keys all thrust while held — Space, Enter, arrows,
-   letters, digits, punctuation, Shift — during play, and on the
-   ready screen or while paused they start/resume on the way down
-   and keep thrusting, exactly like a screen press. The exceptions
-   keep their existing jobs and never thrust: M (mute), P (pause),
-   R (explicit restart). S thrusts like any other letter.
-   Modifier-only
+   letters, digits, punctuation, Shift — S included — during
+   play, and on the ready screen or while paused they start/resume
+   on the way down and keep thrusting, exactly like a screen press.
+   The exceptions keep their existing jobs and never thrust:
+   M (mute), P (pause), R (explicit restart). Modifier-only
    keys (Ctrl/Alt/Meta), Tab, Escape and the function keys are left
    to the browser/OS, as is any Ctrl/Alt/Meta combination. After
    game over — once the result-panel input lock has ended — any of
@@ -2962,13 +3021,11 @@ function isThrustKey(code) {
 }
 window.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return; /* browser/OS shortcuts */
-  const typing = isTypingTarget(e.target);
   /* remember held Space/Enter so a hold spanning game over can be
      tainted for the もう一度 button (see endRun) */
-  if (!typing && (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter')) {
+  if (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter') {
     activationKeysHeld.add(e.code);
   }
-  if (typing) return; /* text inputs keep their keys */
   const btn = e.target && e.target.closest ? e.target.closest('button') : null;
   const buttonKey = btn && (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter');
   if (e.repeat) {
@@ -3093,8 +3150,7 @@ $('btnRetry').addEventListener('pointercancel', () => { retryPointerState = null
 $('btnRetry').addEventListener('click', e => {
   const pointerState = retryPointerState;
   retryPointerState = null;
-  if (e.detail > 0) {
-  } else if (explicitRetry('button:btnRetry')) {
+  if (e.detail === 0 && explicitRetry('button:btnRetry')) {
     /* Space/Enter/assistive activation: a tap of R */
     pressEnd('button:btnRetry');
   }
@@ -3133,6 +3189,7 @@ $('btnRestart').addEventListener('click', e => {
   restart();
   e.currentTarget.blur();
 });
+
 /* ================= main loop ================= */
 let lastT = performance.now(), accumulator = 0;
 function frame(now) {
@@ -3140,9 +3197,11 @@ function frame(now) {
   let dtReal = (now - lastT) / 1000;
   lastT = now;
   if (dtReal > 0.1) dtReal = 0.1;
+  if (dtReal > 0) fpsEma = fpsEma * 0.92 + (1 / Math.max(dtReal, 1e-4)) * 0.08;
   if (!paused) {
     accumulator += Math.min(dtReal, 0.05);
     impactLevel = 0;
+    const t0 = performance.now();
     let steps = 0;
     while (accumulator >= DT && steps < 6) {
       stepPhysics(DT);
@@ -3150,6 +3209,10 @@ function frame(now) {
       steps++;
     }
     if (steps === 6) accumulator = 0;
+    if (steps > 0) {
+      const ms = (performance.now() - t0) / steps;
+      stepMsEma = stepMsEma === 0 ? ms : stepMsEma * 0.85 + ms * 0.15;
+    }
     /* impact feedback: splash sound + bow spray */
     if (impactLevel > 55 && state === 'run') {
       audioSplash(impactLevel / 900);
