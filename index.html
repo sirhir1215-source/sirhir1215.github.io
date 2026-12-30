@@ -51,7 +51,8 @@
   }
   .dist-value small { font-size: .42em; font-weight: 700; color: #bfe0ee; margin-left: 2px; }
   .hud-sub { font-size: 13px; color: #c4dde9; text-shadow: 0 1px 8px rgba(0,0,0,.6); font-variant-numeric: tabular-nums; }
-  /* above the game-over overlay (z 8) so mute / pause stay
+
+  /* above the game-over overlay (z 8) so retry / mute / pause stay
      operable while the card is shown */
   .hud-tr { top: 14px; right: 14px; display: flex; gap: 8px; pointer-events: none; z-index: 9; }
   .icon-btn {
@@ -67,6 +68,10 @@
   @media (max-width: 720px) {
     .hud-tr { gap: 6px; right: 10px; top: 10px; }
     .hud-tr .icon-btn { padding: 0 9px; font-size: 13px; min-width: 40px; }
+  }
+
+  @media (max-width: 720px) {
+    .hud-sub { font-size: 12px; }
   }
 
   .milestone {
@@ -208,62 +213,77 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const lerp = (a, b, t) => a + (b - a) * t;
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/* Fixed tuning parameters for this standalone build.
-   Difficulty is distance-based: the level rises every 100 m
-   (0-99 m = Lv0, 100 m = Lv1, ...) and caps at diffMaxDist.
-   Six of the difficulty parameters have an initial value, a
-   max-level value (*Max keys) and their own rise curve
-   (*Curve keys); the live value interpolates between initial
-   and max along that element's own curve.
-   tornadoLift is the exception: it has no max-level value and
-   no rise curve. Its live value is the initial value plus
-   tornadoLiftStep for every 100 m travelled, with no cap, so it
-   keeps scaling past diffMaxDist (0.5 + 0.1 per 100 m: 1.5 at
-   1000 m, 2.5 at 2000 m, 3.5 at 3000 m). It is the multiplier
-   on the tornado's particle suction/updraft.
+/* Fixed tuning parameters for this standalone build: the current
+   baseline, baked in. Difficulty is distance-based: the level
+   rises every 100 m (0-99 m = Lv0, 100 m = Lv1, ...) and caps at
+   diffMaxDist. Five of the difficulty parameters have an initial
+   value, a max-level value (*Max keys), and their own rise curve
+   (*Curve keys; roughness, tornado speed and front-wave chaos are
+   'log', the front-wave interval is 'exp', the rest 'linear').
+   The live value interpolates between initial and max along that
+   element's own curve. Tornado speed therefore starts at 0.5,
+   rises logarithmically toward its max-level value of 1, and
+   reaches 1 at diffMaxDist.
+   tornadoLift and tornadoGapMul are the exceptions: neither has
+   a max-level value or a rise curve. Each live value is its
+   initial value plus its per-100 m step (*Step keys) for every
+   100 m travelled, with no cap, so both keep scaling past
+   diffMaxDist. tornadoLift (0.5 + 0.1 per 100 m: 1.5 at 1000 m,
+   2.5 at 2000 m, 3.5 at 3000 m) is the multiplier on the
+   tornado's particle suction/updraft; 1 reproduces the original
+   behaviour.
    Capsize splashdown is judged against the estimated water
    surface (see updateHullSurfaceContact), not by counting
    particles touching the hull. capsizeAngle is the
-   capsize-posture threshold in degrees of ship tilt from
-   upright (see isInverted); 140 is the value this build ships
-   with. Capsize also needs the posture + surface contact to
-   hold continuously for capsizeTime seconds (0.6 here);
-   breaking either condition resets the timer to zero (no
-   accumulation).
+   capsize-posture threshold in degrees of ship tilt from upright
+   (see isInverted); 140 is the value this build ships with.
+   Capsize also needs the posture + surface contact to hold
+   continuously for capsizeTime seconds (0.5 here); breaking
+   either condition resets the timer to zero (no accumulation).
    The force the water exerts on the ship is split in two:
    bodyForce (1.1 here, scaling the sampled bulk-water forces --
    forward resistance, heave damping, planing lift and the wave
-   heave kick) and collisionForce (1.4 here: the
-   per-particle collision return scales by
-   sqrt(collisionForce / 0.35)). Buoyancy is scaled by neither
+   heave kick) and collisionForce (1.4 here: the per-particle
+   collision return scales by sqrt(collisionForce / 0.35)).
+   Buoyancy is its own parameter and is scaled by neither
    coefficient, or the ship would sink.
-   Forward resistance is split only by whether the thrust
-   button is held (dragReleased 4 / dragPressed 2); there is no
-   underwater term, so the same values apply above and below
-   the surface. Thrust is split in two (thrustWater 10 /
-   thrustAir 5) by whether the stern alone is below the
-   estimated surface (see sternUnderwater); the bow touching
-   the water does not count. Capsize still uses whole-hull
-   surface contact.
+   Forward resistance is split only by whether the thrust button
+   is held (dragReleased 4 / dragPressed 2); the same values
+   apply above and below the surface. Thrust scales continuously
+   with how much water surrounds the stern: thrustAir (2) plus
+   (thrustWater (12) - thrustAir) times
+   clamp(stern frac / thrustFracRef, 0, 1), where frac is the
+   low-passed sampled density fraction around the stern point
+   (ship.fracS) and thrustFracRef (0.4 here, just under the ~0.42
+   frac of normal floating, so ordinary sailing is at or near
+   full thrust) is the frac at which thrust is fully open. The
+   bow's frac does not count. Capsize still uses whole-hull
+   surface contact, unchanged.
    velOverwriteLimit (4.0 here) caps how much faster one hull
    point may fall than the other before the velocity overwrite
    trims the excess (see velOverwriteTarget below): 0 would
    equalise vy outright, larger values let more differential
    fall through.
    tornadoGapMul is the cap on the distance multiplier below:
-   it scales 1 -> 8 with difficulty, so early on distance adds
-   nothing and at max level a 20 m gap makes the tornado 8x as
-   fast. */
+   1 + 1.0 per 100 m with no upper limit, so early on distance
+   adds nothing, at 1000 m a 20 m gap makes the tornado 11x as
+   fast, and it keeps growing beyond that.
+   metaRadius / metaThreshold tune only the WebGL metaball water
+   rendering (splat radius multiplier and field threshold); they
+   have no effect on the physics. Particle spacing dx is fixed
+   at 0.45 m. */
+const CURVE_KEYS = ['roughnessCurve', 'tornadoMulCurve',
+  'frontWaveCurve', 'frontIntervalCurve', 'frontChaosCurve'];
 const S = {
-  thrustWater: 10, thrustAir: 5, repel: 2, bodyForce: 1.1, collisionForce: 1.4,
+  thrustWater: 12, thrustAir: 2, thrustFracRef: 0.4, repel: 2, bodyForce: 1.1, collisionForce: 1.4,
   dragReleased: 4, dragPressed: 2, bounce: 4, torque: 3,
   viscosity: 500, hRatio: 2, stiffness: 1000,
-  buoyancy: 4, capsizeAngle: 140, capsizeTime: 0.6, velOverwriteLimit: 4.0,
-  renderR: 1, maxGap: 20, startGap: 20,
+  buoyancy: 4, capsizeAngle: 140, capsizeTime: 0.5, velOverwriteLimit: 4.0,
+  renderR: 1, metaRadius: 1, metaThreshold: 0.55, maxGap: 20, startGap: 20,
   diffMaxDist: 1000,
   roughness: 0, roughnessMax: 4, roughnessCurve: 'log',
-  tornadoMul: 1, tornadoMulMax: 1, tornadoMulCurve: 'linear',
-  tornadoGapMul: 1, tornadoGapMulMax: 8, tornadoGapMulCurve: 'linear',
+  tornadoMul: 0.5, tornadoMulMax: 1, tornadoMulCurve: 'log',
+  tornadoGapMul: 1, tornadoGapMulStep: 1.0,
   tornadoLift: 0.5, tornadoLiftStep: 0.1,
   frontWave: 0, frontWaveMax: 8, frontWaveCurve: 'linear',
   frontInterval: 6, frontIntervalMax: 4, frontIntervalCurve: 'exp',
@@ -290,22 +310,25 @@ function effParam(initial, max, curveKey) {
 }
 function effRoughness() { return effParam(S.roughness, S.roughnessMax, 'roughnessCurve'); }
 function effTornadoMul() { return effParam(S.tornadoMul, S.tornadoMulMax, 'tornadoMulCurve'); }
+/* Uncapped like effTornadoLift below: initial value plus the
+   per-100 m step for every 100 m travelled, ignoring diffMaxDist. */
 function effTornadoGapMul() {
-  return effParam(S.tornadoGapMul, S.tornadoGapMulMax, 'tornadoGapMulCurve');
+  return S.tornadoGapMul + S.tornadoGapMulStep * Math.max(0, Math.floor(distance / 100));
 }
 /* Distance tornado speed multiplier, exponential in the gap:
    the gap is normalised over 0-20 m and run through the 'exp'
    curve (coefficient 2, as for difficulty), so the multiplier
    stays near 1 while the tornado is close and climbs ever faster
-   as the ship pulls away, reaching the difficulty-scaled cap
-   (effTornadoGapMul: 1 at Lv0, 8 at max level) at 20 m and
-   holding there beyond (and 1x if the tornado is somehow ahead
-   of the ship). At max level that is ~2.88x at 10 m, 8x at 20 m.
+   as the ship pulls away, reaching the uncapped cap
+   (effTornadoGapMul: 1 at 0 m, +1.0 per 100 m in the baseline,
+   so 11 at 1000 m) at 20 m and holding there beyond (and 1x if
+   the tornado is somehow ahead of the ship). At 1000 m that is
+   ~3.69x at a 10 m gap, 11x at 20 m.
    The hard position cap in the tornado motion still applies. */
 function tornadoGapMul(gap) {
   return 1 + (effTornadoGapMul() - 1) * curveProgress('exp', clamp(gap, 0, 20) / 20);
 }
-/* The one uncapped difficulty element: initial value plus the
+/* The other uncapped difficulty element: initial value plus the
    per-100 m step for every 100 m travelled, ignoring diffMaxDist,
    so it scales without limit (and the tornado keeps widening
    with it). */
@@ -460,7 +483,7 @@ const frontWaves = [];
 let frontWaveTimer = 2.4;
 /* Capsized posture: the ship's tilt from upright (the stern->bow
    axis against horizontal, 0 = upright, 180 = fully inverted)
-   exceeds S.capsizeAngle degrees (140 in this build; 120 was
+   exceeds S.capsizeAngle degrees (default 140; 120 was exactly
    the old fixed condition, sx - bx > SHIP_L * 0.5, i.e. cos of
    the tilt below -0.5). Game over
    needs this AND contact with the water surface at the same time, so
@@ -468,7 +491,7 @@ let frontWaveTimer = 2.4;
    Splashdown is judged against the surface itself, not by counting
    particles touching the hull: the surface height around the ship is
    estimated from the particles with the same bulk-water criteria the
-   drawn water uses (rho >= 420, so an
+   drawn surface profile used (rho >= 420, so an
    isolated spray droplet, which carries only its self-density, never
    raises the surface), plus a small neighbour count so a tiny spray
    clump cannot either. Heights are binned across a span extending
@@ -500,20 +523,6 @@ function shipTiltDeg() {
 function isInverted() { return shipTiltDeg() > S.capsizeAngle; }
 let hullSurfaceContact = false;
 let hullSurfaceClearance = Infinity; /* underside minus surface height, m */
-/* Stern-only counterpart for the thrust switch: thrustWater
-   applies only while the stern point's underside (ship.sy -
-   HULL_R) is at or below the estimated surface height at the
-   stern's x. Unlike the whole-hull capsize contact above there
-   is no entry margin -- the underside must actually reach the
-   surface line -- but the latch keeps the same 0.18 m hysteresis
-   band width as the hull contact (enter at clearance <= 0, hold
-   until clearance > 0.18) so bobbing at the surface does not
-   chatter the thrust value. Refreshed in
-   updateHullSurfaceContact from the same surface estimate, so
-   the two judgements can never disagree about where the
-   surface is, only about which part of the hull they look at. */
-let sternUnderwater = false;
-let sternSurfaceClearance = Infinity; /* stern underside minus surface height, m */
 let hullSurfaceHeight = DEPTH - 0.18;
 const capSurfBins = new Float32Array(64), capSurfTmp = new Float32Array(64);
 const capSurfValid = new Uint8Array(64);
@@ -553,7 +562,7 @@ function updateHullSurfaceContact() {
       b = e;
     }
   }
-  /* median filter + smoothing */
+  /* median filter + smoothing, as for a drawn surface profile */
   capSurfTmp.set(capSurfBins.subarray(0, nb));
   for (let b = 1; b < nb - 1; b++) {
     const a = capSurfTmp[b - 1], c = capSurfTmp[b], d = capSurfTmp[b + 1];
@@ -593,34 +602,41 @@ function updateHullSurfaceContact() {
     return lerp(leftH, rightH, clamp((x - leftX) / (rightX - leftX), 0, 1));
   };
   let minClearance = Infinity, heightAtMin = DEPTH - 0.18;
-  let sternClearance = Infinity;
   for (let k = 0; k <= 16; k++) {
     const t = k / 16;
     const x = lerp(ship.sx, ship.bx, t), y = lerp(ship.sy, ship.by, t);
     const surf = Math.max(sideSurfaceAt(x), localSurfaceAt(x) - 0.15);
     const clearance = (y - HULL_R) - surf;
-    if (k === 0) sternClearance = clearance; /* t = 0 is the stern point */
     if (clearance < minClearance) { minClearance = clearance; heightAtMin = surf; }
   }
   hullSurfaceClearance = minClearance;
   hullSurfaceHeight = heightAtMin;
   hullSurfaceContact = hullSurfaceContact ? minClearance <= 0.54 : minClearance <= 0.36;
-  sternSurfaceClearance = sternClearance;
-  sternUnderwater = sternUnderwater ? sternClearance <= 0.18 : sternClearance <= 0;
   return hullSurfaceContact;
 }
 function hullInContact() { return hullSurfaceContact; }
-function sternInWater() { return sternUnderwater; }
-/* Effective thrust: thrustWater only while the stern underside
-   is below the estimated surface, thrustAir otherwise -- even
-   if the bow or mid-hull is in the water. Resolved fresh
-   wherever it is needed. */
+/* Effective thrust, scaled by how much water surrounds the
+   stern: thrustAir at stern frac 0, rising linearly to the
+   full thrustWater once the stern frac reaches S.thrustFracRef
+   and holding there above it. frac (ship.fracS) is the
+   low-passed sampled density fraction around the stern point,
+   updated in the ship-force loop, so the thrust follows the
+   stern's submersion smoothly with no surface-crossing switch
+   and no chatter. The bow's frac does not count. Resolved
+   fresh wherever it is needed so the physics step (which reads
+   the previous step's frac, one 1/180 s step behind the
+   sampling) always
+   agree. */
+function thrustFracRatio() {
+  return clamp(ship.fracS / S.thrustFracRef, 0, 1);
+}
 function effThrustValue() {
-  return sternUnderwater ? S.thrustWater : S.thrustAir;
+  return S.thrustAir + (S.thrustWater - S.thrustAir) * thrustFracRatio();
 }
 /* Effective forward resistance: dragPressed while the thrust
    button is held, dragReleased otherwise -- no underwater term.
-   Resolved fresh wherever it is needed. */
+   Resolved fresh wherever it is needed so the physics step, the
+   agree. */
 function effDragValue() {
   return pressing ? S.dragPressed : S.dragReleased;
 }
@@ -665,17 +681,22 @@ const ship = { sx: 0, sy: 0, bx: 0, by: 0, svx: 0, svy: 0, bvx: 0, bvy: 0, angle
    back into pitch. Later same-step hull-particle impulses
    can still change velocity again; that is ordinary
    collision response.
-   velOverwriteTarget/Age/Count below only record firings
-   (last point overwritten, seconds since, count since
-   initSim); they do not feed back into the physics. */
+   These three values are kept for inspection: the last point
+   overwritten ('stern' / 'bow' / null), how many seconds ago it
+   fired, and the count since initSim. */
 let velOverwriteTarget = null, velOverwriteAge = Infinity, velOverwriteCount = 0;
+function velOverwriteLabel() {
+  if (!velOverwriteTarget) return 'なし';
+  const who = velOverwriteTarget === 'stern' ? '船尾' : '船首';
+  return who + '（' + velOverwriteAge.toFixed(1) + '秒前）';
+}
 let impactLevel = 0, impactX = 0, impactY = 0;
 
 function swellAt(x) {
   return effRoughness() * (0.20 * Math.sin(x * 0.42 + 1.3) + 0.10 * Math.sin(x * 1.05 + 4.0) + 0.05 * Math.sin(x * 2.3));
 }
 function initSim() {
-  dx = 0.45; /* fixed particle spacing */
+  dx = 0.45;
   calibrate();
   rows = Math.round(DEPTH / dx);
   const cols = Math.floor(DOMAIN_W / dx);
@@ -714,7 +735,6 @@ function initSim() {
   capsizeTimer = 0; overTimer = -1; milestoneNext = 100;
   blowActive = false; blowT = 0; blowDone = false;
   hullSurfaceContact = false; hullSurfaceClearance = Infinity;
-  sternUnderwater = false; sternSurfaceClearance = Infinity;
   hullSurfaceHeight = DEPTH - 0.18; recoveryActive = false;
   frontWaves.length = 0; frontWaveTimer = 2.4;
   state = 'ready'; clearPressSources(); clearOverInputLock();
@@ -934,13 +954,11 @@ function stepPhysics(dt) {
      switches only on whether the thrust button is held
      (effDragValue: dragPressed / dragReleased), so releasing
      bleeds speed faster than holding, above and below the
-     surface alike. Thrust switches on whether the stern alone
-     is below the estimated surface (sternInWater, refreshed
-     alongside the capsize contact judgement at the end of the
-     previous step; its enter/exit hysteresis -- clearance
-     0 m / 0.18 m -- keeps that switch from chattering at the
-     surface, so no extra smoothing is needed). The bow being
-     in the water does not raise the thrust. */
+     surface alike. Thrust scales with the stern frac alone
+     (effThrustValue: thrustAir at frac 0, full thrustWater at
+     frac >= thrustFracRef; the frac is already low-passed, so
+     no extra smoothing is needed). The bow being in the water
+     does not raise the thrust. */
   const dragNow = effDragValue();
   const thrustNow = effThrustValue();
   /* Recovery latch: once the hull centre sinks well below the reference
@@ -983,8 +1001,9 @@ function stepPhysics(dt) {
     const dragFx = -(0.35 * dragNow) * frac * (0.65 * vrx + 0.15 * Math.abs(vrx) * vrx) * bf;
     /* Heave damping from the bulk sea (frac is droplet-filtered, so
        spray cannot do this): stronger going down than launching up.
-       Scaled by bodyForce like the other bulk forces; at 1.0 it
-       is unchanged (without it buoyancy would be a pogo stick). */
+       Scaled by bodyForce like the other bulk forces; at the
+       baseline 1.0 it is unchanged (without it buoyancy would
+       be a pogo stick). */
     const dragFy = -frac * (vry > 0 ? 3.2 : 4.4) * vry * bf;
     /* Saturating buoyancy curve: sampled density swings wildly as
        water sloshes past the points, and a linear curve turns that
@@ -1164,7 +1183,8 @@ function stepPhysics(dt) {
        is not forced to 0. A rising point (vy >= 0, however
        slowly it rises compared with the other) is left
        untouched. Skipped while the blow-away flight is
-       scripting the ship. */
+       scripting the ship, so the count stays about ordinary
+       sailing. */
     velOverwriteAge += dt;
     if (!blowActive && overwriteStern && ship.svy < 0 &&
         ship.svy < ship.bvy - S.velOverwriteLimit) {
@@ -1798,22 +1818,62 @@ function drawSeabed() {
   }
 }
 
-/* Water: lightweight translucent particles, no surface polygon.
-   No blur at all: each particle is a hard-edged disc drawn directly
-   on the main canvas at full resolution (no radial-gradient rim
-   fade, no low-resolution offscreen upscale), and transparency is
-   the only shading -- overlapping discs accumulate alpha, so nearby
-   particles merge into one body of water with density shading while
-   isolated spray separates as crisp droplets, and the surface
-   outline stays in focus. Colour still varies with depth (bright
-   teal near the surface, dark blue deep down) from a fixed palette,
-   and there is no pale centre, so no particle reads as a white
-   nucleus (the old "frog egg" look). Each disc is filled separately
-   on purpose: batching them into one path would fill the union once
-   and lose the alpha accumulation. No pixel readback and no
-   per-pixel loop, and the pass is drawn AFTER the ship and tornado
-   (see render) so waves pass in front of the hull without hiding
-   it. Impact spray is drawn later in drawEffects, unchanged. */
+function drawMoonGlitter() {
+  /* moon glitter */
+  ctx.fillStyle = 'rgba(220,240,250,0.20)';
+  const gxBase = camX + viewW * 0.3;
+  for (let k = 0; k < 26; k++) {
+    const wx = gxBase + (hash1(k * 13 + Math.floor(simTime * 2)) - 0.5) * 5;
+    const wy = DEPTH - 0.25 - hash1(k * 7 + Math.floor(simTime * 2)) * 0.8;
+    ctx.fillRect(X(wx), Y(wy), scale * (0.25 + hash1(k) * 0.5), 1.6);
+  }
+}
+
+/* Water rendering: WebGL metaball water, no surface polygon.
+   Physics is untouched -- this only replaces how the particles
+   are drawn.
+   How it works: each visible particle is splatted as an instanced
+   quad into two offscreen half-float targets (MRT) with additive
+   blending. A splat contributes a smooth falloff weight
+   w = (1 - r^2)^2; the first target accumulates
+   (sum of colour*w, sum of w) and the second
+   (sum of w, sum of w, sum of w over foam particles only).
+   A fullscreen pass then thresholds
+   the shape field: where it passes S.metaThreshold the water body
+   appears and its colour is the weighted average particle colour.
+   Alpha does NOT grow with overlap: inside the body it is 0.48 in
+   ordinary water and a constant 0.86 where almost-white foam
+   dominates, however many particles of either kind overlap there,
+   so the per-particle grain disappears. The shape field itself
+   only drives the smooth alpha rise across the threshold edge.
+   The ship, drawn before this pass, shows through the translucent
+   ordinary water in front of it and a little through foam.
+   Particle colours use a 14-step depth palette (t = y / DEPTH,
+   deep rgb(4,34,56) to shallow rgb(38,128,160), quantised per
+   particle, then averaged across neighbours by the field weights
+   so the merged body varies continuously), and the near-white
+   foam colour #d7f1f8 for foam particles (y above DEPTH - 1.7
+   with rho < 730 or speed^2 > 6.8). Those almost-white particles
+   contribute to the colour and shape fields at full weight like
+   any other particle. Where they dominate the local particle mix
+   the body's alpha is the foam alpha instead of the ordinary-water
+   0.48, blended by the foam fraction (a weighted average). The
+   foam alpha is a constant 0.86: foam is a little see-through,
+   and overlapping foam particles do not make it any more opaque.
+   There is no pale centre or outline rim beyond that foam tint.
+   Splat radius is 1.6 particle spacings times S.renderR times
+   S.metaRadius; at the defaults the bulk field is ~2.7 and the
+   0.55 threshold puts the surface close to where the old discs'
+   edge was, with the scalloped per-particle outline merged away.
+   The field texture is rendered at a reduced resolution (a
+   fraction of the CSS size, pixel-count capped) and composited
+   onto the main 2D canvas with drawImage, which keeps the pass
+   cheap on phones; there is no pixel readback anywhere.
+   If WebGL2 with renderable half-float targets is unavailable
+   (or the context is lost), drawing falls back to the previous
+   translucent-disc rendering (drawWaterDiscs below), which
+   keeps the same in-front-of-the-ship ordering but its older disc
+   palette and overlap-accumulating alpha. */
 const PUB_TINTS = 18;
 const pubColors = [];
 for (let i = 0; i < PUB_TINTS; i++) {
@@ -1825,11 +1885,9 @@ for (let i = 0; i < PUB_TINTS; i++) {
      shows through) while a lone droplet stays a single 0.48 disc */
   pubColors.push(`rgba(${r},${g},${b},0.48)`);
 }
-function drawWater() {
-  /* disc radius just under one particle spacing: enough overlap for
-     a continuous body with no holes, and the fringe past the topmost
-     particles is a single crisp arc, so the surface edge reads sharp
-     rather than out of focus */
+/* Fallback water: hard-edged translucent discs, one fill per
+   particle so overlaps accumulate alpha. */
+function drawWaterDiscs() {
   const R = Math.max(2.2, dx * scale * 0.95 * S.renderR);
   const viewL = camX - viewW / 2 - 1, viewR = camX + viewW / 2 + 1;
   ctx.save();
@@ -1851,6 +1909,284 @@ function drawWater() {
     }
   }
   ctx.restore();
+}
+
+/* ---- WebGL metaball pass ---- */
+let glCanvas = null, gl = null, glFailed = false;
+let glSplatProg = null, glCompProg = null;
+let glSplatVao = null, glCompVao = null, glInstBuf = null;
+let glColorTex = null, glFieldTex = null, glFieldFbo = null, glFieldW = 0, glFieldH = 0;
+const glInstData = new Float32Array(CAP * 4); /* x, y (CSS px), depth t, foam flag */
+function glCompile(type, src) {
+  const sh = gl.createShader(type);
+  gl.shaderSource(sh, src);
+  gl.compileShader(sh);
+  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+    gl.deleteShader(sh);
+    return null;
+  }
+  return sh;
+}
+function glProgram(vsSrc, fsSrc) {
+  const vs = glCompile(gl.VERTEX_SHADER, vsSrc);
+  const fs = glCompile(gl.FRAGMENT_SHADER, fsSrc);
+  if (!vs || !fs) return null;
+  const prog = gl.createProgram();
+  gl.attachShader(prog, vs);
+  gl.attachShader(prog, fs);
+  gl.linkProgram(prog);
+  gl.deleteShader(vs);
+  gl.deleteShader(fs);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    gl.deleteProgram(prog);
+    return null;
+  }
+  prog.u = {};
+  const nu = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < nu; i++) {
+    const info = gl.getActiveUniform(prog, i);
+    prog.u[info.name] = gl.getUniformLocation(prog, info.name);
+  }
+  return prog;
+}
+function initMetaballGL() {
+  if (gl || glFailed) return !!gl;
+  try {
+    glCanvas = document.createElement('canvas');
+    gl = glCanvas.getContext('webgl2', {
+      alpha: true, antialias: false, depth: false, stencil: false,
+      premultipliedAlpha: true, preserveDrawingBuffer: false,
+      powerPreference: 'low-power',
+    });
+    if (!gl) throw new Error('no webgl2');
+    /* the field accumulates well past 1, so it needs a float target */
+    if (!gl.getExtension('EXT_color_buffer_float') &&
+        !gl.getExtension('EXT_color_buffer_half_float')) {
+      throw new Error('no float render target');
+    }
+    /* colour/opacity and shape accumulate in separate targets */
+    if (gl.getParameter(gl.MAX_DRAW_BUFFERS) < 2) {
+      throw new Error('no MRT');
+    }
+    glCanvas.addEventListener('webglcontextlost', e => {
+      e.preventDefault();
+      glFailed = true;
+      gl = null;
+    });
+    glSplatProg = glProgram(
+      `#version 300 es
+       layout(location=0) in vec2 aCorner;
+       layout(location=1) in vec4 aInst; /* x, y (CSS px), depth t, foam flag */
+       uniform vec2 uView;   /* CSS size */
+       uniform float uRadius; /* splat radius, CSS px */
+       out vec2 vLocal;
+       out float vT;
+       out float vFoam;
+       void main() {
+         vLocal = aCorner;
+         vT = aInst.z;
+         vFoam = aInst.w;
+         vec2 p = aInst.xy + aCorner * uRadius;
+         gl_Position = vec4(p.x / uView.x * 2.0 - 1.0,
+                            1.0 - p.y / uView.y * 2.0, 0.0, 1.0);
+       }`,
+      `#version 300 es
+       precision highp float;
+       in vec2 vLocal;
+       in float vT;
+       in float vFoam;
+       layout(location=0) out vec4 oColor; /* colour weight, plain weight */
+       layout(location=1) out vec4 oField; /* shape weight, plain weight, foam weight */
+       void main() {
+         float r2 = dot(vLocal, vLocal);
+         if (r2 >= 1.0) discard;
+         float w = 1.0 - r2;
+         w *= w;
+         /* the depth palette, quantised per particle:
+            14 depth steps, deep rgb(4,34,56) at t=0 (seabed) to
+            shallow rgb(38,128,160) at t=1 (surface) */
+         float tq = min(13.0, floor(clamp(vT, 0.0, 1.0) * 14.0)) / 13.0;
+         vec3 col = mix(vec3(4.0, 34.0, 56.0),
+                        vec3(38.0, 128.0, 160.0), tq) / 255.0;
+         /* almost-white foam particles
+            contribute at full weight like any other particle and
+            additionally mark their weight in the foam channel,
+            which the composite pass reads against the total weight
+            for the local foam fraction */
+         float foam = 0.0;
+         if (vFoam > 0.5) {
+           col = vec3(215.0, 241.0, 248.0) / 255.0; /* #d7f1f8 */
+           foam = 1.0;
+         }
+         oColor = vec4(col * w, w);
+         oField = vec4(w, w, w * foam, 0.0);
+       }`);
+    glCompProg = glProgram(
+      `#version 300 es
+       layout(location=0) in vec2 aPos;
+       out vec2 vUv;
+       void main() {
+         vUv = aPos * 0.5 + 0.5;
+         gl_Position = vec4(aPos, 0.0, 1.0);
+       }`,
+      `#version 300 es
+       precision highp float;
+       uniform sampler2D uColor; /* colour weight sum, plain weight sum */
+       uniform sampler2D uField; /* shape sum, plain weight sum, foam weight sum */
+       uniform float uThreshold;
+       in vec2 vUv;
+       out vec4 oColor;
+       void main() {
+         vec4 f = texture(uField, vUv);
+         float field = f.r;
+         if (field <= uThreshold * 0.9) discard;
+         vec4 c = texture(uColor, vUv);
+         vec3 col = c.rgb / max(c.a, 1e-4);
+         /* local foam fraction: 0 in ordinary water, 1 where
+            almost-white foam particles dominate. A weighted
+            average, so the mix -- not the amount of overlap --
+            decides how far the alpha moves from ordinary water
+            toward the foam alpha */
+         float foamFrac = clamp(f.b / max(f.g, 1e-4), 0.0, 1.0);
+         float edge = smoothstep(uThreshold * 0.9,
+                                 uThreshold * 1.1, field);
+         /* alpha inside the body: translucent 0.48 in ordinary
+            water and a constant 0.86 where foam dominates, however
+            much either overlaps itself, blended by the foam
+            fraction; only the threshold edge ramps it further */
+         float a = mix(0.48, 0.86, foamFrac) * edge;
+         oColor = vec4(col * a, a); /* premultiplied */
+       }`);
+    if (!glSplatProg || !glCompProg) throw new Error('shader');
+    /* splat VAO: static quad corners + dynamic per-particle data */
+    glSplatVao = gl.createVertexArray();
+    gl.bindVertexArray(glSplatVao);
+    const cornerBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
+    gl.bufferData(gl.ARRAY_BUFFER,
+      new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    glInstBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, glInstBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, glInstData.byteLength, gl.STREAM_DRAW);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(1, 1);
+    /* composite VAO: one fullscreen triangle */
+    glCompVao = gl.createVertexArray();
+    gl.bindVertexArray(glCompVao);
+    const triBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, triBuf);
+    gl.bufferData(gl.ARRAY_BUFFER,
+      new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+    glColorTex = gl.createTexture();
+    glFieldTex = gl.createTexture();
+    glFieldFbo = gl.createFramebuffer();
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    return true;
+  } catch (e) {
+    glFailed = true;
+    gl = null;
+    return false;
+  }
+}
+function drawWaterGL() {
+  /* reduced-resolution field: enough for a smooth threshold edge,
+     cheap on phone GPUs, and pixel-count capped on big screens */
+  let sf = clamp(Math.min(dpr, 1.5) * 0.62, 0.45, 1.0);
+  const maxPx = 1100000;
+  if (cssW * cssH * sf * sf > maxPx) sf = Math.sqrt(maxPx / (cssW * cssH));
+  const fw = Math.max(2, Math.round(cssW * sf));
+  const fh = Math.max(2, Math.round(cssH * sf));
+  if (fw !== glFieldW || fh !== glFieldH) {
+    glFieldW = fw; glFieldH = fh;
+    glCanvas.width = fw;
+    glCanvas.height = fh;
+    for (const tex of [glColorTex, glFieldTex]) {
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, fw, fh, 0,
+        gl.RGBA, gl.HALF_FLOAT, null);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, glFieldFbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0,
+      gl.TEXTURE_2D, glColorTex, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1,
+      gl.TEXTURE_2D, glFieldTex, 0);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+      glFailed = true;
+      gl = null;
+      return false;
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+  const R = Math.max(2.2, dx * scale * 1.6 * S.renderR * S.metaRadius);
+  const viewL = camX - viewW / 2 - 1, viewR = camX + viewW / 2 + 1;
+  let n = 0;
+  for (let i = 0; i < Nfluid; i++) {
+    const x = px[i], y = py[i];
+    if (x < viewL || x > viewR || y < -0.3) continue;
+    const sx = X(x), sy = Y(y);
+    if (sy < -R || sy > cssH + R) continue;
+    const o = n * 4;
+    glInstData[o] = sx;
+    glInstData[o + 1] = sy;
+    /* depth mapping for the palette above */
+    glInstData[o + 2] = clamp(y / DEPTH, 0, 1);
+    /* almost-white foam classification */
+    glInstData[o + 3] =
+      (y > DEPTH - 1.7 && (rho[i] < 730 || vx[i] * vx[i] + vy[i] * vy[i] > 6.8)) ? 1 : 0;
+    n++;
+  }
+  /* pass 1: accumulate the field */
+  gl.bindFramebuffer(gl.FRAMEBUFFER, glFieldFbo);
+  gl.viewport(0, 0, glFieldW, glFieldH);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  if (n > 0) {
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.useProgram(glSplatProg);
+    gl.uniform2f(glSplatProg.u.uView, cssW, cssH);
+    gl.uniform1f(glSplatProg.u.uRadius, R);
+    gl.bindVertexArray(glSplatVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, glInstBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, glInstData.subarray(0, n * 4));
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
+    gl.disable(gl.BLEND);
+  }
+  /* pass 2: threshold + depth colour to the GL canvas, then
+     composite onto the 2D canvas (in front of the ship, as before) */
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, glFieldW, glFieldH);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.useProgram(glCompProg);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, glColorTex);
+  gl.uniform1i(glCompProg.u.uColor, 0);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, glFieldTex);
+  gl.uniform1i(glCompProg.u.uField, 1);
+  gl.uniform1f(glCompProg.u.uThreshold, S.metaThreshold);
+  gl.bindVertexArray(glCompVao);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.bindVertexArray(null);
+  ctx.drawImage(glCanvas, 0, 0, cssW, cssH);
+  return true;
+}
+function drawWater() {
+  if (initMetaballGL() && drawWaterGL()) return;
+  drawWaterDiscs();
 }
 
 /* The strip below the seabed is filled with quiet deep seawater --
@@ -2518,10 +2854,10 @@ function updateHud(dt) {
    ended, a fresh press anywhere (any mouse button, touch, or
    thrust key) returns to the ready screen — but that same held
    press does not then start the run; starting takes another fresh
-   press. Callers filter out presses that belong to UI (the mute /
-   pause buttons) so those keep their own jobs and never start,
-   resume or leave game over by accident. The もう一度 button also
-   returns to the ready screen, as before. */
+   press. Callers filter out presses that belong to UI (retry /
+   mute / pause buttons) so those keep their own jobs and never
+   start, resume or leave game over by accident. The もう一度
+   button also returns to the ready screen, as before. */
 function pressStart(source) {
   initAudio();
   if (state === 'over') {
@@ -2533,7 +2869,7 @@ function pressStart(source) {
        added, so holding this press down cannot start the run —
        a fresh press on the ready screen does that (and thrusts). */
     restart();
-    return;
+      return;
   }
   if (paused) togglePause(); /* resume; clears held inputs, so add ours after */
   if (state === 'ready') {
@@ -2557,8 +2893,8 @@ function pressEnd(source) {
    mouse button counts (left, middle and right alike; the context
    menu and middle-click autoscroll are suppressed on the stage),
    as does touch. Presses that belong to UI controls are left to
-   those controls: the mute / pause buttons. The もう一度 button
-   is the one exception after game
+   those controls: the retry / mute / pause buttons. The もう一度
+   button is the one exception after game
    over: its ordinary click returns to the ready screen, and a
    middle/right press on it — which produces no click — returns
    too, like a press anywhere else. Each mouse button is its own
@@ -2567,6 +2903,7 @@ function pressEnd(source) {
 $('stage').addEventListener('pointerdown', e => {
   if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
   const t = e.target;
+  if (t.closest && t.closest('input, textarea, select, a, label')) return;
   if (t.closest && t.closest('button')) {
     if (state === 'over' && e.button !== 0 && t.closest('#btnRestart')) {
       e.preventDefault();
@@ -2583,6 +2920,8 @@ $('stage').addEventListener('pointerdown', e => {
    context menu itself is suppressed below). */
 $('stage').addEventListener('mousedown', e => {
   if (e.button !== 1 && e.button !== 2) return;
+  const t = e.target;
+  if (t.closest && t.closest('input, textarea, select')) return;
   e.preventDefault();
 });
 window.addEventListener('pointerup', e => pressEnd('pointer:' + e.pointerId + ':' + e.button));
@@ -2594,12 +2933,17 @@ window.addEventListener('pointercancel', e => {
   syncPressing();
 });
 $('stage').addEventListener('contextmenu', e => e.preventDefault());
+function isTypingTarget(t) {
+  return !!(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' ||
+    t.tagName === 'SELECT' || t.isContentEditable));
+}
 /* Ordinary keys all thrust while held — Space, Enter, arrows,
    letters, digits, punctuation, Shift — during play, and on the
    ready screen or while paused they start/resume on the way down
    and keep thrusting, exactly like a screen press. The exceptions
    keep their existing jobs and never thrust: M (mute), P (pause),
-   R (explicit restart). S thrusts like any other letter. Modifier-only
+   R (explicit restart). S thrusts like any other letter.
+   Modifier-only
    keys (Ctrl/Alt/Meta), Tab, Escape and the function keys are left
    to the browser/OS, as is any Ctrl/Alt/Meta combination. After
    game over — once the result-panel input lock has ended — any of
@@ -2618,11 +2962,13 @@ function isThrustKey(code) {
 }
 window.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return; /* browser/OS shortcuts */
+  const typing = isTypingTarget(e.target);
   /* remember held Space/Enter so a hold spanning game over can be
      tainted for the もう一度 button (see endRun) */
-  if (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter') {
+  if (!typing && (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter')) {
     activationKeysHeld.add(e.code);
   }
+  if (typing) return; /* text inputs keep their keys */
   const btn = e.target && e.target.closest ? e.target.closest('button') : null;
   const buttonKey = btn && (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter');
   if (e.repeat) {
@@ -2745,8 +3091,10 @@ $('btnRetry').addEventListener('pointerdown', e => {
 });
 $('btnRetry').addEventListener('pointercancel', () => { retryPointerState = null; });
 $('btnRetry').addEventListener('click', e => {
+  const pointerState = retryPointerState;
   retryPointerState = null;
-  if (e.detail === 0 && explicitRetry('button:btnRetry')) {
+  if (e.detail > 0) {
+  } else if (explicitRetry('button:btnRetry')) {
     /* Space/Enter/assistive activation: a tap of R */
     pressEnd('button:btnRetry');
   }
