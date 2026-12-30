@@ -403,6 +403,93 @@ const cellStart = new Int32Array(24000);
 const cellCursor = new Int32Array(24000);
 const cellItems = new Int32Array(CAP);
 const cellOf = new Int32Array(CAP);
+/* Optimisation scratch: neighbour pairs found by the density pass are
+   cached (float intermediates) and reused by the force pass, instead
+   of traversing the grid and recomputing distances a second time.
+   ptArr/invRhoArr precompute prs/rho^2 and 1/rho per particle. */
+const MAX_PAIRS = 90000;
+const pairI = new Int32Array(MAX_PAIRS), pairJ = new Int32Array(MAX_PAIRS);
+const pairDx = new Float32Array(MAX_PAIRS), pairDy = new Float32Array(MAX_PAIRS);
+const pairR2 = new Float32Array(MAX_PAIRS);
+const ptArr = new Float32Array(CAP), invRhoArr = new Float32Array(CAP);
+let pairCount = 0;
+/* WASM float SPH kernel: the density + pressure/viscosity force passes
+   compiled to WebAssembly with float arithmetic (source: kernel-float.c
+   in the AI workspace). Loaded asynchronously; until it is ready, and
+   whenever WebAssembly is unavailable or MLS is on, the optimised JS
+   passes below run instead. Formulas are identical; float rounding
+   makes trajectories diverge at seed-difference scale, with no
+   systematic balance shift (verified against the JS version). */
+let sphKernel = null;
+(function loadSphKernel() {
+  try {
+    const b64 =
+  'AGFzbQEAAAABFgNgAABgAAF/YAt/f398fHx8fHx8fAADDw4AAQEBAQEBAQEBAQEBAgUDAQAkBlwOfwFBgIAEC38AQQALfwBBAQt/' +
+  'AEGAgAQLfwBBgIAEC38AQYDsjwELfwBBAAt/AEEAC38AQQALfwBBgIAEC38AQYCABAt/AEGA7I8BC38AQYCAkAELfwBBgIAECweC' +
+  'Ax0GbWVtb3J5AgARX193YXNtX2NhbGxfY3RvcnMAAA9fX3N0YWNrX3BvaW50ZXIDAAZwdHJfcHgAAQZwdHJfcHkAAgZwdHJfdngA' +
+  'AwZwdHJfdnkABAdwdHJfcmhvAAUHcHRyX3BycwAGBnB0cl9heAAHBnB0cl9heQAICnB0cl9uQ291bnQACQ1wdHJfY2VsbFN0YXJ0' +
+  'AAoNcHRyX2NlbGxJdGVtcwALCnB0cl9jZWxsT2YADANzcGgADQxfX2Rzb19oYW5kbGUDBApfX2RhdGFfZW5kAwUOX19yb2RhdGFf' +
+  'c3RhcnQDBgxfX3JvZGF0YV9lbmQDBwtfX3N0YWNrX2xvdwMIDF9fc3RhY2tfaGlnaAMJDV9fZ2xvYmFsX2Jhc2UDCgtfX2hlYXBf' +
+  'YmFzZQMLCl9faGVhcF9lbmQDDA1fX21lbW9yeV9iYXNlAwEMX190YWJsZV9iYXNlAwIVX193YXNtX2ZpcnN0X3BhZ2VfZW5kAw0K' +
+  'X190bHNfYmFzZQMDCpoMDgIACwgAQYCAhIAACwgAQcDthYAACwgAQYDbh4AACwgAQcDIiYAACwgAQYC2i4AACwgAQcCjjYAACwgA' +
+  'QYCRj4AACwgAQcD+kIAACwgAQYDskoAACwgAQcDZlIAACwgAQcDHmoAACwgAQYC1nIAAC6gLDQF9BH8BfQF/AX0EfwF9BX8CfQJ/' +
+  'An0BfwF9IAS2IQsCQAJAIABBAU4NAEEAIQwMAQtBACENAkAgAEECdCIORQ0AQYDskoAAQQAgDvwLAAsgBSAGoiEEIABBB3EhDyAI' +
+  'tiEQAkACQCAAQQhJDQAgAEH4////B3EhEUEAIQ1BgLaLgAAhDgNAIA4gEDgCACAOQRxqIBA4AgAgDkEYaiAQOAIAIA5BFGogEDgC' +
+  'ACAOQRBqIBA4AgAgDkEMaiAQOAIAIA5BCGogEDgCACAOQQRqIBA4AgAgDkEgaiEOIBEgDUEIaiINRw0ACyAPRQ0BCyANQQJ0QYC2' +
+  'i4AAaiEOA0AgDiAQOAIAIA5BBGohDiAPQX9qIg8NAAsLIAS2IRIgAUF/aiETIAJBf2ohFEEAIQxBACECA0AgAkECdCIVQYC2i4AA' +
+  'aiEWIBUqAoC2i4AAIRcCQAJAIBUoAoC1nIAAIg0gAW0iDkEBIA5BAUobQX9qIhggDkEBaiIPIBQgDyAUSBsiGUwNAEEAIRoMAQsC' +
+  'QCANIA4gAWxrIg5BASAOQQFKG0F/aiIbIA5BAWoiDiATIA4gE0gbIhxMDQBBACEaDAELIBUqAsDthYAAIR0gFSoCgICEgAAhHkEA' +
+  'IRoDQCAYIAFsQQJ0QcDZlIAAaiEfIBshIANAAkAgHyAgQQJ0aiIOQQRqKAIAIg8gDigCACIOTA0AIA8gDmshDyAOQQJ0QcDHmoAA' +
+  'aiEOA0ACQCAOKAIAIg0gAkwNACAeIA1BAnQiEUGAgISAAGoqAgCTIhAgEJQgHSARQcDthYAAaioCAJMiISAhlJIiIiALXUUNACAR' +
+  'QYDskoAAaiIjICMoAgBBAWo2AgAgEUGAtouAAGoiESALICKTIiQgJCAkIBKUlJQiJCARKgIAkjgCACAXICSSIRcgGkEBaiEaICJD' +
+  'X3CJMGBFDQAgDEGPvwVKDQAgDEECdCIRQYCftIAAaiANNgIAIBFBwKKegABqIAI2AgAgEUHAm8qAAGogEDgCACARQYCY4IAAaiAh' +
+  'OAIAIBFBwJT2gABqICI4AgAgDEEBaiEMCyAOQQRqIQ4gD0F/aiIPDQALCyAgIBxGIQ4gIEEBaiEgIA5FDQALIBggGUYhDiAYQQFq' +
+  'IRggDkUNAAsLIBYgFzgCACAVIBUoAoDskoAAIBpqNgKA7JKAACACQQFqIgIgAEcNAAtBACEOAkAgAEECdCIPRQ0AQYCRj4AAQQAg' +
+  'D/wLAAsgCbYhIgNAIA5BwP6QgABqQcPr84h8NgIAIA5BgJGMgQBqQwAAgD8gDkGAtouAAGoqAgAiIZUiEDgCACAOQcCjjYAAaiAh' +
+  'QwAAesSSICKUIiFDAAAAACAhQwAAAABeGyIhOAIAIA5BwP6NgQBqIBAgECAhlJQ4AgAgDkEEaiEOIABBf2oiAA0ACwsCQCAMQQFI' +
+  'DQAgC0MK1yM8lCEkIAUgBaAgCqK2IRcgB7YhHSADtiEeIAW2jCESQQAhDgNAIA5BwKKegABqKAIAQQJ0Ig9BgJGPgABqIhEgD0GA' +
+  'kYyBAGoqAgAgF5QgDkGAn7SAAGooAgBBAnQiDUGAkYyBAGoqAgCUIA5BwJT2gABqKgIAIiGRIhAgHiAQkyIiICIgHZSUIiKUlCAk' +
+  'ICGSlSIhIA9BgNuHgABqKgIAIA1BgNuHgABqKgIAk5QgD0HA/o2BAGoqAgAgDUHA/o2BAGoqAgCSIBKUIgsgDkHAm8qAAGoqAgAg' +
+  'IiAQlSIQlJSSIiIgESoCAJI4AgAgD0HA/pCAAGoiESAhIA9BwMiJgABqKgIAIA1BwMiJgABqKgIAk5QgCyAOQYCY4IAAaioCACAQ' +
+  'lJSSIhAgESoCAJI4AgAgDUGAkY+AAGoiDyAPKgIAICKTOAIAIA1BwP6QgABqIg8gDyoCACAQkzgCACAOQQRqIQ4gDEF/aiIMDQAL' +
+  'CwsA5AEEbmFtZQAMC2tlcm5lbC53YXNtAZEBDgARX193YXNtX2NhbGxfY3RvcnMBBnB0cl9weAIGcHRyX3B5AwZwdHJfdngEBnB0' +
+  'cl92eQUHcHRyX3JobwYHcHRyX3BycwcGcHRyX2F4CAZwdHJfYXkJCnB0cl9uQ291bnQKDXB0cl9jZWxsU3RhcnQLDXB0cl9jZWxs' +
+  'SXRlbXMMCnB0cl9jZWxsT2YNA3NwaAc7BAAPX19zdGFja19wb2ludGVyAQ1fX21lbW9yeV9iYXNlAgxfX3RhYmxlX2Jhc2UDCl9f' +
+  'dGxzX2Jhc2UAZwlwcm9kdWNlcnMBDHByb2Nlc3NlZC1ieQEMVWJ1bnR1IGNsYW5nQDIzLjEuOCAoKysyMDI2MTIwMTA3NDAyNSsw' +
+  'N2QxZWVkNzgzZjMtMX5leHAxfjIwMjYxMjAxMTk0MDM2LjEwNCkAlAEPdGFyZ2V0X2ZlYXR1cmVzCCsLYnVsay1tZW1vcnkrD2J1' +
+  'bGstbWVtb3J5LW9wdCsWY2FsbC1pbmRpcmVjdC1vdmVybG9uZysKbXVsdGl2YWx1ZSsPbXV0YWJsZS1nbG9iYWxzKxNub250cmFw' +
+  'cGluZy1mcHRvaW50Kw9yZWZlcmVuY2UtdHlwZXMrCHNpZ24tZXh0' ;
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    WebAssembly.instantiate(bytes, {}).then(({ instance }) => {
+      const e = instance.exports, mem = e.memory;
+      const f32 = ptr => new Float32Array(mem.buffer, ptr, CAP);
+      const i32 = (ptr, n) => new Int32Array(mem.buffer, ptr, n);
+      const vPx = f32(e.ptr_px()), vPy = f32(e.ptr_py());
+      const vVx = f32(e.ptr_vx()), vVy = f32(e.ptr_vy());
+      const vRho = f32(e.ptr_rho()), vPrs = f32(e.ptr_prs());
+      const vAx = f32(e.ptr_ax()), vAy = f32(e.ptr_ay());
+      const vNCount = i32(e.ptr_nCount(), CAP);
+      const vCellStart = i32(e.ptr_cellStart(), 24000);
+      const vCellItems = i32(e.ptr_cellItems(), CAP);
+      const vCellOf = i32(e.ptr_cellOf(), CAP);
+      sphKernel = function () {
+        vPx.set(px.subarray(0, N)); vPy.set(py.subarray(0, N));
+        vVx.set(vx.subarray(0, N)); vVy.set(vy.subarray(0, N));
+        const cells = GW * GH;
+        vCellStart.set(cellStart.subarray(0, cells + 1));
+        vCellItems.set(cellItems.subarray(0, N));
+        vCellOf.set(cellOf.subarray(0, N));
+        e.sph(N, GW, GH, h, h2, pmass, poly6, spiky, selfW,
+              S.stiffness, S.viscosity);
+        rho.set(vRho.subarray(0, N)); prs.set(vPrs.subarray(0, N));
+        ax.set(vAx.subarray(0, N)); ay.set(vAy.subarray(0, N));
+        nCount.set(vNCount.subarray(0, N));
+      };
+    }).catch(() => { sphKernel = null; });
+  } catch (err) { sphKernel = null; }
+})();
 
 let dx = 0.34, h = 0.646, h2 = h * h, pmass = 114;
 let poly6 = 0, spiky = 0, selfW = 0;
@@ -873,20 +960,32 @@ function stepPhysics(dt) {
     rhoPrev.set(rho.subarray(0, N));
     M00.fill(0, 0, N); M01.fill(0, 0, N); M10.fill(0, 0, N); M11.fill(0, 0, N);
   }
+  if (sphKernel && !mlsOn) {
+    sphKernel();
+  } else {
   for (let i = 0; i < N; i++) { rho[i] = selfW; nCount[i] = 0; }
+  pairCount = 0;
+  const pmassPoly6 = pmass * poly6;
   for (let i = 0; i < N; i++) {
     const xi = px[i], yi = py[i];
     const cellI = cellOf[i], cy = (cellI / GW) | 0, cx = cellI - cy * GW;
     let ri = rho[i], ci = 0;
-    for (let gy = Math.max(0, cy - 1); gy <= Math.min(GH - 1, cy + 1); gy++)
-      for (let gx = Math.max(0, cx - 1); gx <= Math.min(GW - 1, cx + 1); gx++) {
+    const gy0 = cy > 0 ? cy - 1 : 0, gy1 = cy < GH - 1 ? cy + 1 : GH - 1;
+    const gx0 = cx > 0 ? cx - 1 : 0, gx1 = cx < GW - 1 ? cx + 1 : GW - 1;
+    for (let gy = gy0; gy <= gy1; gy++)
+      for (let gx = gx0; gx <= gx1; gx++) {
         const c = gy * GW + gx;
         for (let k = cellStart[c]; k < cellStart[c + 1]; k++) {
           const j = cellItems[k]; if (j <= i) continue;
           const ddx = xi - px[j], ddy = yi - py[j], r2 = ddx * ddx + ddy * ddy;
           if (r2 < h2) {
-            const t = h2 - r2, w = pmass * poly6 * t * t * t;
+            const t = h2 - r2, w = pmassPoly6 * t * t * t;
             ri += w; rho[j] += w; ci++; nCount[j]++;
+            if (!mlsOn && r2 >= 1e-9 && pairCount < MAX_PAIRS) {
+              pairI[pairCount] = i; pairJ[pairCount] = j;
+              pairDx[pairCount] = ddx; pairDy[pairCount] = ddy;
+              pairR2[pairCount] = r2; pairCount++;
+            }
             if (mlsOn && r2 > 1e-9) {
               const r = Math.sqrt(r2), dWdr = spiky * (h - r) * (h - r);
               const gx2 = dWdr * (ddx / r), gy2 = dWdr * (ddy / r);
@@ -901,7 +1000,12 @@ function stepPhysics(dt) {
       }
     rho[i] = ri; nCount[i] += ci;
   }
-  for (let i = 0; i < N; i++) prs[i] = Math.max(0, S.stiffness * (rho[i] - RHO0));
+  for (let i = 0; i < N; i++) {
+    prs[i] = Math.max(0, S.stiffness * (rho[i] - RHO0));
+    invRhoArr[i] = 1 / rho[i];
+    ptArr[i] = prs[i] * invRhoArr[i] * invRhoArr[i];
+    ax[i] = 0; ay[i] = -GRAV;
+  }
 
   /* ---- MLS correction matrices L_i = M_i^-1 (identity fallback) ---- */
   if (mlsOn) {
@@ -917,37 +1021,63 @@ function stepPhysics(dt) {
   }
 
   /* ---- pressure + viscosity forces (pairwise, antisymmetric) ---- */
-  for (let i = 0; i < N; i++) { ax[i] = 0; ay[i] = -GRAV; }
-  const mu2 = 2 * S.viscosity;
-  for (let i = 0; i < N; i++) {
-    const xi = px[i], yi = py[i], pi = prs[i], ri = rho[i], vxi = vx[i], vyi = vy[i];
-    const cellI = cellOf[i], cy = (cellI / GW) | 0, cx = cellI - cy * GW;
-    let axi = 0, ayi = 0;
-    for (let gy = Math.max(0, cy - 1); gy <= Math.min(GH - 1, cy + 1); gy++)
-      for (let gx = Math.max(0, cx - 1); gx <= Math.min(GW - 1, cx + 1); gx++) {
-        const c = gy * GW + gx;
-        for (let k = cellStart[c]; k < cellStart[c + 1]; k++) {
-          const j = cellItems[k]; if (j <= i) continue;
-          const ddx = xi - px[j], ddy = yi - py[j], r2 = ddx * ddx + ddy * ddy;
-          if (r2 >= h2 || r2 < 1e-9) continue;
-          const r = Math.sqrt(r2), dWdr = spiky * (h - r) * (h - r);
-          let gx2 = dWdr * ddx / r, gy2 = dWdr * ddy / r;
-          if (mlsOn) {
-            const a = 0.5 * (Lxx[i] + Lxx[j]), b = 0.5 * (Lxy[i] + Lxy[j]);
-            const cc = 0.5 * (Lyx[i] + Lyx[j]), d = 0.5 * (Lyy[i] + Lyy[j]);
-            const ngx = a * gx2 + b * gy2, ngy = cc * gx2 + d * gy2;
-            gx2 = ngx; gy2 = ngy;
+  if (!mlsOn) {
+    /* Cached-pair pass: same formulas as the grid pass below, with
+       ddx*gx+ddy*gy simplified to dWdr*r and per-particle terms
+       precomputed. Accumulation order differs slightly (ax[i] is
+       updated in pair order rather than summed locally first), so
+       trajectories diverge at float-rounding scale over time, like
+       a different seed; the balance is unchanged. */
+    const muC = pmass * 2 * S.viscosity;
+    const h2term = 0.01 * h2;
+    for (let p = 0; p < pairCount; p++) {
+      const i = pairI[p], j = pairJ[p];
+      const ddx = pairDx[p], ddy = pairDy[p], r2 = pairR2[p];
+      const r = Math.sqrt(r2), dWdr = spiky * (h - r) * (h - r);
+      const gscale = dWdr / r;
+      const pterm = pmass * (ptArr[i] + ptArr[j]);
+      let fx = -pterm * gscale * ddx, fy = -pterm * gscale * ddy;
+      const muTerm = muC * invRhoArr[i] * invRhoArr[j] * (dWdr * r) / (r2 + h2term);
+      fx += muTerm * (vx[i] - vx[j]);
+      fy += muTerm * (vy[i] - vy[j]);
+      ax[i] += fx; ay[i] += fy; ax[j] -= fx; ay[j] -= fy;
+    }
+  } else {
+    /* ---- pressure + viscosity forces (pairwise, antisymmetric) ---- */
+    for (let i = 0; i < N; i++) { ax[i] = 0; ay[i] = -GRAV; }
+    const mu2 = 2 * S.viscosity;
+    for (let i = 0; i < N; i++) {
+      const xi = px[i], yi = py[i], pi = prs[i], ri = rho[i], vxi = vx[i], vyi = vy[i];
+      const cellI = cellOf[i], cy = (cellI / GW) | 0, cx = cellI - cy * GW;
+      let axi = 0, ayi = 0;
+      for (let gy = Math.max(0, cy - 1); gy <= Math.min(GH - 1, cy + 1); gy++)
+        for (let gx = Math.max(0, cx - 1); gx <= Math.min(GW - 1, cx + 1); gx++) {
+          const c = gy * GW + gx;
+          for (let k = cellStart[c]; k < cellStart[c + 1]; k++) {
+            const j = cellItems[k]; if (j <= i) continue;
+            const ddx = xi - px[j], ddy = yi - py[j], r2 = ddx * ddx + ddy * ddy;
+            if (r2 >= h2 || r2 < 1e-9) continue;
+            const r = Math.sqrt(r2), dWdr = spiky * (h - r) * (h - r);
+            let gx2 = dWdr * ddx / r, gy2 = dWdr * ddy / r;
+            if (mlsOn) {
+              const a = 0.5 * (Lxx[i] + Lxx[j]), b = 0.5 * (Lxy[i] + Lxy[j]);
+              const cc = 0.5 * (Lyx[i] + Lyx[j]), d = 0.5 * (Lyy[i] + Lyy[j]);
+              const ngx = a * gx2 + b * gy2, ngy = cc * gx2 + d * gy2;
+              gx2 = ngx; gy2 = ngy;
+            }
+            const pterm = pmass * (pi / (ri * ri) + prs[j] / (rho[j] * rho[j]));
+            let fx = -pterm * gx2, fy = -pterm * gy2;
+            const muTerm = pmass * mu2 / (ri * rho[j]) * (ddx * gx2 + ddy * gy2) / (r2 + 0.01 * h2);
+            fx += muTerm * (vxi - vx[j]); fy += muTerm * (vyi - vy[j]);
+            axi += fx; ayi += fy; ax[j] -= fx; ay[j] -= fy;
           }
-          const pterm = pmass * (pi / (ri * ri) + prs[j] / (rho[j] * rho[j]));
-          let fx = -pterm * gx2, fy = -pterm * gy2;
-          const muTerm = pmass * mu2 / (ri * rho[j]) * (ddx * gx2 + ddy * gy2) / (r2 + 0.01 * h2);
-          fx += muTerm * (vxi - vx[j]); fy += muTerm * (vyi - vy[j]);
-          axi += fx; ayi += fy; ax[j] -= fx; ay[j] -= fy;
         }
-      }
-    ax[i] += axi; ay[i] += ayi;
+      ax[i] += axi; ay[i] += ayi;
+    }
+
   }
 
+  }
   /* ---- external forcing: tornado suction/updraft, gust wind, soft walls ---- */
   const gustAmp = 0.62 * effRoughness();
   /* advance front wave packets toward the ship */
@@ -982,7 +1112,7 @@ function stepPhysics(dt) {
       ax[i] += -dxT * 0.85 * fall;
       ay[i] += 8.6 * fall * Math.max(0, 1 - py[i] / 10.5);
     }
-    if (rho[i] < 800 && py[i] > DEPTH - 1.6 && gustAmp > 0) {
+    if (gustAmp > 0 && py[i] > DEPTH - 1.6 && rho[i] < 800) {
       ax[i] += gustAmp * (Math.sin(0.9 * simTime + px[i] * 0.35) + 0.6 * Math.sin(1.7 * simTime - px[i] * 0.13));
     }
     if (frontWaves.length && py[i] > DEPTH - 2.4) {
@@ -1160,12 +1290,15 @@ function stepPhysics(dt) {
   }
 
   /* ---- integrate fluid ---- */
+  const floorY = dx * 0.5;
   for (let i = 0; i < Nfluid; i++) {
-    vx[i] += clamp(ax[i], -420, 420) * dt; vy[i] += clamp(ay[i], -420, 420) * dt;
+    const axi = ax[i], ayi = ay[i];
+    vx[i] += (axi < -420 ? -420 : axi > 420 ? 420 : axi) * dt;
+    vy[i] += (ayi < -420 ? -420 : ayi > 420 ? 420 : ayi) * dt;
     const sp2 = vx[i] * vx[i] + vy[i] * vy[i];
     if (sp2 > 324) { const s = 18 / Math.sqrt(sp2); vx[i] *= s; vy[i] *= s; }
     px[i] += vx[i] * dt; py[i] += vy[i] * dt;
-    if (py[i] < dx * 0.5) { py[i] = dx * 0.5; if (vy[i] < 0) vy[i] *= -0.1; vx[i] *= 0.99; }
+    if (py[i] < floorY) { py[i] = floorY; if (vy[i] < 0) vy[i] *= -0.1; vx[i] *= 0.99; }
     /* particles flung out of the domain (over the top, past either
        end, or under the seabed) are re-laid ahead near the surface,
        so the sea can never drain away particle by particle */
@@ -1300,6 +1433,7 @@ function stepPhysics(dt) {
     const dirx = ex / SHIP_L, diry = ey / SHIP_L;   /* stern -> bow */
     const upx = -diry, upy = dirx;                  /* deck side */
     const repel = S.repel, wf = S.collisionForce;
+    const wfScaleHull = Math.sqrt(Math.max(wf, 0) / 0.35);
     const shedR = HULL_R + 0.24 * repel;            /* deck-clearing zone */
     const spd = Math.max(0, shipSpeed());
     let dSvx = 0, dSvy = 0, dBvx = 0, dBvy = 0;     /* capped return impulse */
@@ -1355,7 +1489,7 @@ function stepPhysics(dt) {
            whisper scaled by dragNow (the effective forward
            resistance), vertical impulse is amplified by
            S.bounce so wave slams hop the hull and upset its balance. */
-        const wfScale = Math.sqrt(Math.max(wf, 0) / 0.35);
+        const wfScale = wfScaleHull;
         const J = 0.0016 * vn * Math.abs(vn);
         const Jx = clamp(J * nx * wfScale * 0.18 * dragNow, -0.006 * dragNow * wfScale, 0.006 * dragNow * wfScale);
         const Jy = clamp(J * ny * wfScale * 1.8 * S.bounce, -0.02 * S.bounce * wfScale, 0.02 * S.bounce * wfScale);
