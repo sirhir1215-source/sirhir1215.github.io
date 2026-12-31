@@ -367,7 +367,7 @@ const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matc
 
 /* Baseline adopted from the user's tuning JSON (the balance
    they are happy with; "初期値に戻す" returns exactly here):
-   {"preset":"low","mls":false,"display":"public","velOverwriteEnabled":false,"roughnessCurve":"log","tornadoMulCurve":"log","frontWaveCurve":"linear","frontIntervalCurve":"exp","frontChaosCurve":"log","thrustWater":20,"thrustAir":4,"thrustFracRef":0.8,"repel":2,"bodyForce":1,"collisionForce":4,"dragReleased":6,"dragPressed":2,"bounce":4,"torque":2,"viscosity":500,"hRatio":2,"stiffness":1000,"buoyancy":3,"capsizeAngle":120,"capsizeHeight":5.0,"velOverwriteLimit":4,"fallTerminal":10,"maxGap":20,"startGap":20,"renderR":1,"metaRadius":1.2,"metaThreshold":0.4,"diffMaxDist":1000,"roughness":0,"roughnessMax":6,"tornadoMul":0,"tornadoMulMax":2,"tornadoGapMul":1,"tornadoGapMulStep":1,"tornadoLift":0.5,"tornadoLiftStep":0.1,"frontWave":0,"frontWaveMax":8,"frontInterval":6,"frontIntervalMax":2,"frontChaos":0,"frontChaosMax":1.5}
+   {"preset":"low","mls":false,"display":"public","velOverwriteEnabled":false,"roughnessCurve":"log","tornadoMulCurve":"log","tornadoGapMulCurve":"exp","frontWaveCurve":"linear","frontIntervalCurve":"exp","frontChaosCurve":"log","thrustWater":20,"thrustAir":4,"thrustFracRef":0.8,"repel":2,"bodyForce":1,"collisionForce":4,"dragReleased":6,"dragPressed":2,"bounce":4,"torque":2,"viscosity":500,"hRatio":2,"stiffness":1000,"buoyancy":3,"capsizeAngle":120,"capsizeHeight":4.8,"capsizeFracSum":1.2,"velOverwriteLimit":4,"fallTerminal":10,"maxGap":20,"startGap":20,"renderR":1,"metaRadius":1.2,"metaThreshold":0.4,"diffMaxDist":1000,"roughness":0,"roughnessMax":6,"tornadoMul":0,"tornadoMulMax":1,"tornadoGapMul":1,"tornadoGapMulMax":10,"tornadoLift":0,"tornadoLiftStep":0.2,"frontWave":0,"frontWaveMax":12,"frontInterval":6,"frontIntervalMax":2,"frontChaos":0,"frontChaosMax":1.5}
    Difficulty is distance-based: the level rises every 100 m
    (0-99 m = Lv0, 100 m = Lv1, ...) and caps at diffMaxDist.
    Five of the difficulty parameters have an initial value,
@@ -392,7 +392,7 @@ const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matc
    which reproduced the old fixed condition exactly.
    Capsize fires the moment the inverted hull's frac (the sum
    of the stern / bow sampled density fractions) reaches
-   capsizeHeight (baseline 5.0 m); there is no contact timer. The
+   capsizeHeight (baseline 4.8 m); there is no contact timer. The
    estimated water surface (updateHullSurfaceContact) now only
    drives the panel readout.
    The force the water exerts on the ship is split in two:
@@ -443,22 +443,22 @@ const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matc
    Settings JSON accepts only the current keys: unknown keys
    are ignored, and the keys filled in applySettings below take
    their defaults when absent. */
-const CURVE_KEYS = ['roughnessCurve', 'tornadoMulCurve',
+const CURVE_KEYS = ['roughnessCurve', 'tornadoMulCurve', 'tornadoGapMulCurve',
   'frontWaveCurve', 'frontIntervalCurve', 'frontChaosCurve'];
 const DEFAULTS = {
   preset: 'low', mls: false, display: 'public',
   thrustWater: 20, thrustAir: 4, thrustFracRef: 0.8, repel: 2, bodyForce: 1, collisionForce: 4,
   dragReleased: 6, dragPressed: 2, bounce: 4, torque: 2,
   viscosity: 500, hRatio: 2, stiffness: 1000,
-  buoyancy: 3, capsizeAngle: 120, capsizeHeight: 5.0,
+  buoyancy: 3, capsizeAngle: 120, capsizeHeight: 4.8, capsizeFracSum: 1.2,
   velOverwriteEnabled: false, velOverwriteLimit: 4.0, fallTerminal: 10,
   renderR: 1, metaRadius: 1.2, metaThreshold: 0.4, maxGap: 20, startGap: 20,
   diffMaxDist: 1000,
   roughness: 0, roughnessMax: 6, roughnessCurve: 'log',
-  tornadoMul: 0, tornadoMulMax: 2, tornadoMulCurve: 'log',
-  tornadoGapMul: 1, tornadoGapMulStep: 1.0,
-  tornadoLift: 0.5, tornadoLiftStep: 0.1,
-  frontWave: 0, frontWaveMax: 8, frontWaveCurve: 'linear',
+  tornadoMul: 0, tornadoMulMax: 1, tornadoMulCurve: 'log',
+  tornadoGapMul: 1, tornadoGapMulMax: 10, tornadoGapMulCurve: 'exp',
+  tornadoLift: 0, tornadoLiftStep: 0.2,
+  frontWave: 0, frontWaveMax: 12, frontWaveCurve: 'linear',
   frontInterval: 6, frontIntervalMax: 2, frontIntervalCurve: 'exp',
   frontChaos: 0, frontChaosMax: 1.5, frontChaosCurve: 'log',
 };
@@ -476,8 +476,11 @@ function curveProgress(curve, t) {
   return t;
 }
 function updateDifficulty() {
+  /* Difficulty rises continuously with distance (diffT is the
+     raw progress toward diffMaxDist); diffLevel is kept only as
+     the displayed level number. */
   diffLevel = clamp(Math.floor(distance / 100), 0, maxDiffLevel());
-  diffT = diffLevel / maxDiffLevel();
+  diffT = clamp(distance / Math.max(1, S.diffMaxDist), 0, 1);
 }
 function effParam(initial, max, curveKey) {
   return lerp(initial, max, curveProgress(S[curveKey], diffT));
@@ -487,7 +490,7 @@ function effTornadoMul() { return effParam(S.tornadoMul, S.tornadoMulMax, 'torna
 /* Uncapped like effTornadoLift below: initial value plus the
    per-100 m step for every 100 m travelled, ignoring diffMaxDist. */
 function effTornadoGapMul() {
-  return S.tornadoGapMul + S.tornadoGapMulStep * Math.max(0, Math.floor(distance / 100));
+  return effParam(S.tornadoGapMul, S.tornadoGapMulMax, 'tornadoGapMulCurve');
 }
 /* Distance tornado speed multiplier, exponential in the gap:
    the gap is normalised over 0-20 m and run through the 'exp'
@@ -507,7 +510,9 @@ function tornadoGapMul(gap) {
    so it scales without limit (and the tornado keeps widening
    with it). */
 function effTornadoLift() {
-  return S.tornadoLift + S.tornadoLiftStep * Math.max(0, Math.floor(distance / 100));
+  /* Continuous rise: tornadoLiftStep is the total increase per
+     100 m travelled, applied proportionally to distance. */
+  return S.tornadoLift + S.tornadoLiftStep * Math.max(0, distance / 100);
 }
 /* Drawn width scale of the tornado (funnel + underwater vortex
    column), driven by the live lift value. Calibrated so that at
@@ -517,8 +522,10 @@ function effTornadoLift() {
    at the same pace as the lift scales up (1.05 at lift 1.5,
    1.55 at lift 2.5). Height is not scaled by this. The funnel's
    base half-width is 0.85 * this scale. */
-function tornadoWidthScale(lift) {
-  return 0.30 + 0.50 * lift;
+function tornadoWidthScale() {
+  /* Drawn size is linked to the suction lift value (old spec):
+     0.55 at the starting lift of 0.5, +0.5 per unit of lift. */
+  return 0.30 + 0.50 * effTornadoLift();
 }
 /* How far right of tornadoX the particle suction/updraft centre
    sits. It tracks the funnel's drawn base half-width
@@ -529,8 +536,8 @@ function tornadoWidthScale(lift) {
    this is ~0.74 m, just outside the narrowed foot. Only the
    force centre moves; lift strength, falloff, capture and gap
    maths are unchanged. */
-function tornadoLiftOffset(lift) {
-  return 0.27 + 0.85 * tornadoWidthScale(lift);
+function tornadoLiftOffset() {
+  return 0.27 + 0.85 * tornadoWidthScale();
 }
 function effFrontStrength() { return effParam(S.frontWave, S.frontWaveMax, 'frontWaveCurve'); }
 function effFrontInterval() { return effParam(S.frontInterval, S.frontIntervalMax, 'frontIntervalCurve'); }
@@ -1290,7 +1297,7 @@ function stepPhysics(dt) {
      so the plume keeps rising from the funnel's foot as the funnel
      widens. Strength and falloff shape are unchanged, and tornadoX
      itself (gap, capture, drawing) is not moved. */
-  const liftX = tornadoX + tornadoLiftOffset(liftEff);
+  const liftX = tornadoX + tornadoLiftOffset();
   for (let i = 0; i < Nfluid; i++) {
     if (isStatic[i]) continue;
     const dxT = px[i] - liftX;
@@ -1299,10 +1306,11 @@ function stepPhysics(dt) {
          the whole suction/updraft; 0 = no lift. At lift 1 this is
          exactly the previous base strength (0.8 factor included). */
       const fall = Math.exp(-(dxT * dxT) / 7.5) * 0.8 * liftEff;
-      ax[i] += -dxT * 0.85 * fall;
-      ay[i] += 8.6 * fall * Math.max(0, 1 - py[i] / 10.5);
+      const heightF = Math.max(0, 1 - py[i] / 10.5);
+      ax[i] += -dxT * 0.85 * fall + 2.8 * fall * heightF;
+      ay[i] += 8.6 * fall * heightF;
     }
-    if (gustAmp > 0 && py[i] > DEPTH - 1.6 && rho[i] < 800) {
+    if (gustAmp > 0 && py[i] > DEPTH) {
       ax[i] += gustAmp * (Math.sin(0.9 * simTime + px[i] * 0.35) + 0.6 * Math.sin(1.7 * simTime - px[i] * 0.13));
     }
     if (frontWaves.length && py[i] > DEPTH - 2.4) {
@@ -1732,7 +1740,7 @@ function stepPhysics(dt) {
     tornadoX += tSpeed * dt;
     const hardCapX = shipCenterX() - (S.maxGap + 3);
     if (tornadoX < hardCapX) tornadoX = hardCapX;
-    if (gap < 1.7) endRun('竜巻に呑まれた');
+    if (gap < 1.7 + tornadoLiftOffset() / 2) endRun('竜巻に呑まれた');
     /* front waves: spawn on the effective interval (which itself
        interpolates initial -> max level); chaos jitters it too */
     frontWaveTimer -= dt;
@@ -1748,7 +1756,7 @@ function stepPhysics(dt) {
        4.8 m, just below the nominal surface). Airborne flips above that height
        are safe. */
     ship.angle = Math.atan2(ship.by - ship.sy, ship.bx - ship.sx);
-    if (isInverted() && shipCenterY() <= S.capsizeHeight) endRun('転覆した');
+    if (isInverted() && (shipCenterY() <= S.capsizeHeight || ship.fracS + ship.fracB > S.capsizeFracSum)) endRun('転覆した');
   } else if (state === 'over') {
     /* game over does not change the storm's speed: the tornado
        keeps travelling at exactly its in-play speed (same formula
@@ -1762,7 +1770,7 @@ function stepPhysics(dt) {
        (overTimer) and the input lock (overLockTimer) are all left
        exactly as the capsize set them -- the flight simply plays
        out behind / around the panel if it has already appeared. */
-    if (!blowActive && shipCenterX() - tornadoX < 1.7) startBlowAway();
+    if (!blowActive && shipCenterX() - tornadoX < 1.7 + tornadoLiftOffset() / 2) startBlowAway();
   }
   if (blowActive) updateBlowAway(dt);
 
@@ -2038,7 +2046,7 @@ function drawTornado(dt) {
     : 1 + (1.35 / 1.2) * (1 - Math.exp(-1.2 * (u - 1)));
   const centerAt = u => tx - 1.15 * leanAt(u)
     + Math.sin(simTime * 2.1 + u * 5.2) * 0.34 * leanAt(u);
-  const wScale = tornadoWidthScale(effTornadoLift());
+  const wScale = tornadoWidthScale();
   const halfAt = u => (0.85 + 2.9 * flareAt(u)) * wScale;
   /* funnel silhouette */
   ctx.beginPath();
@@ -2123,7 +2131,7 @@ function drawTornadoUnderwater() {
   const topY = DEPTH + 0.02;
   /* world y of the screen's bottom edge, overshot a little */
   const botY = DEPTH - (cssH * (1 - surfaceFrac)) / scale - 0.6;
-  const halfBase = 0.85 * tornadoWidthScale(effTornadoLift());
+  const halfBase = 0.85 * tornadoWidthScale();
   const centerAtU = u => tx - 0.35 * u * u + Math.sin(simTime * 1.6 + u * 5.0) * 0.20 * u;
   const halfAtU = u => halfBase * (1 + 0.85 * u) + 0.22 * u
     + Math.sin(simTime * 2.3 + u * 9.0) * 0.05 * u;
@@ -3220,7 +3228,7 @@ function initAudio() {
   if (!ACtor) return;
   AC = new ACtor();
   masterGain = AC.createGain();
-  masterGain.gain.value = muted ? 0 : 0.9;
+  masterGain.gain.value = muted ? 0 : 0.6;
   masterGain.connect(AC.destination);
   const noiseBuf = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate);
   const data = noiseBuf.getChannelData(0);
@@ -3712,8 +3720,8 @@ function explicitRetry(source) {
   if (overInputLocked()) return false;
   if (panelOpen()) return false;
   if (paused) togglePause();
-  initSim();
-  pressStart(source);
+  initSim(); /* back to the title (ready) screen; the held input
+                does not start the run */
   return true;
 }
 function restart() {
@@ -3728,7 +3736,7 @@ function restart() {
 function toggleMute() {
   muted = !muted;
   $('btnMute').textContent = muted ? '音 OFF(M)' : '音 ON(M)';
-  if (masterGain) masterGain.gain.setTargetAtTime(muted ? 0 : 0.9, AC.currentTime, 0.05);
+  if (masterGain) masterGain.gain.setTargetAtTime(muted ? 0 : 0.6, AC.currentTime, 0.05);
 }
 function togglePause(force) {
   paused = force === true ? true : !paused;
@@ -3825,6 +3833,11 @@ $('btnRestart').addEventListener('click', e => {
   e.currentTarget.blur();
 });
 $('btnReset').addEventListener('click', restart);
+function toggleSettingsPanel() {
+  const panel = $('panel');
+  const open = panel.classList.toggle('open');
+  panel.inert = !open;
+}
 $('btnSettings').addEventListener('click', e => {
   $('panel').inert = false;
   $('panel').classList.add('open');
@@ -3914,6 +3927,7 @@ bindSlider('sStiff', 'vStiff', 'stiffness', v => v.toFixed(0), null, { min: 50, 
 bindSlider('sBuoy', 'vBuoy', 'buoyancy', v => v.toFixed(2));
 bindSlider('sCapsizeAngle', 'vCapsizeAngle', 'capsizeAngle', v => v.toFixed(1));
 bindSlider('sCapsizeHeight', 'vCapsizeHeight', 'capsizeHeight', v => v.toFixed(2));
+bindSlider('sCapsizeFracSum', 'vCapsizeFracSum', 'capsizeFracSum', v => v.toFixed(2));
 bindSlider('sVelOverwriteLimit', 'vVelOverwriteLimit', 'velOverwriteLimit', v => v.toFixed(2));
 bindSlider('sFallTerminal', 'vFallTerminal', 'fallTerminal', v => v.toFixed(2));
 bindSlider('sMaxGap', 'vMaxGap', 'maxGap', v => v.toFixed(1));
@@ -3933,7 +3947,7 @@ bindSlider('sRoughMax', 'vRoughMax', 'roughnessMax', v => v.toFixed(2));
 bindSlider('sTornado', 'vTornado', 'tornadoMul', v => v.toFixed(2));
 bindSlider('sTornadoMax', 'vTornadoMax', 'tornadoMulMax', v => v.toFixed(2));
 bindSlider('sTornadoGapMul', 'vTornadoGapMul', 'tornadoGapMul', v => v.toFixed(2));
-bindSlider('sTornadoGapMulStep', 'vTornadoGapMulStep', 'tornadoGapMulStep', v => v.toFixed(2));
+bindSlider('sTornadoGapMulMax', 'vTornadoGapMulMax', 'tornadoGapMulMax', v => v.toFixed(2));
 bindSlider('sTornadoLift', 'vTornadoLift', 'tornadoLift', v => v.toFixed(2));
 bindSlider('sTornadoLiftStep', 'vTornadoLiftStep', 'tornadoLiftStep', v => v.toFixed(2));
 bindSlider('sFrontWave', 'vFrontWave', 'frontWave', v => v.toFixed(2));
@@ -3982,11 +3996,15 @@ function applySettings(o) {
      when absent (or invalid) instead of keeping whatever values
      happen to be set right now. Unknown keys are ignored. */
   const num = v => typeof v === 'number' && isFinite(v);
+  if (o && o.tornadoGapMulStep !== undefined && o.tornadoGapMulMax === undefined) {
+    o.tornadoGapMulMax = Math.min(10, (o.tornadoGapMul || 1) + o.tornadoGapMulStep * 10);
+  }
   if (!isFinite(o.tornadoGapMul)) S.tornadoGapMul = DEFAULTS.tornadoGapMul;
-  if (!isFinite(o.tornadoGapMulStep)) S.tornadoGapMulStep = DEFAULTS.tornadoGapMulStep;
+  if (!isFinite(o.tornadoGapMulMax)) S.tornadoGapMulMax = DEFAULTS.tornadoGapMulMax;
   if (!isFinite(o.tornadoLiftStep)) S.tornadoLiftStep = DEFAULTS.tornadoLiftStep;
   if (!isFinite(o.capsizeAngle)) S.capsizeAngle = DEFAULTS.capsizeAngle;
   if (!num(o.capsizeHeight)) S.capsizeHeight = DEFAULTS.capsizeHeight;
+  if (!num(o.capsizeFracSum)) S.capsizeFracSum = DEFAULTS.capsizeFracSum;
   if (!num(o.thrustWater)) S.thrustWater = DEFAULTS.thrustWater;
   if (!num(o.thrustAir)) S.thrustAir = DEFAULTS.thrustAir;
   if (!num(o.thrustFracRef)) S.thrustFracRef = DEFAULTS.thrustFracRef;
@@ -4382,7 +4400,7 @@ window.__voyage = {
     return {
       roughness: effRoughness(), tornadoMul: effTornadoMul(), tornadoGapMul: effTornadoGapMul(),
       tornadoLift: effTornadoLift(),
-      tornadoWidthScale: tornadoWidthScale(effTornadoLift()),
+      tornadoWidthScale: tornadoWidthScale(),
       tornadoLiftOffset: tornadoLiftOffset(effTornadoLift()),
       frontWave: effFrontStrength(), frontInterval: effFrontInterval(), frontChaos: effFrontChaos(),
     };
